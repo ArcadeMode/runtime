@@ -14,7 +14,8 @@ import {
     get_arg_bool, get_arg_date, get_arg_length, get_arg, set_arg_type,
     get_signature_arg2_type, get_signature_arg1_type, cs_to_js_marshalers,
     get_signature_res_type, get_arg_u16, array_element_size, get_string_root,
-    ArraySegment, Span, MemoryViewType, get_signature_arg3_type, get_arg_i64_big, get_arg_intptr, get_arg_element_type, JavaScriptMarshalerArgSize, proxy_debug_symbol, set_js_handle, is_receiver_should_free
+    ArraySegment, Span, MemoryViewType, get_signature_arg3_type, get_arg_i64_big, get_arg_intptr, get_arg_element_type, JavaScriptMarshalerArgSize, proxy_debug_symbol, set_js_handle, is_receiver_should_free,
+    get_arg_result_element_type, set_arg_element_type
 } from "./marshal";
 import { monoStringToString, utf16ToString } from "./strings";
 import { GCHandleNull, JSMarshalerArgument, JSMarshalerArguments, JSMarshalerType, MarshalerToCs, MarshalerToJs, BoundMarshalerToJs, MarshalerType, JSHandle } from "./types/internal";
@@ -307,9 +308,12 @@ function try_marshal_sync_task_to_js (arg: JSMarshalerArgument, type: MarshalerT
         }
         // this will change the type to the actual type of the result
         set_arg_type(arg, element_type);
+        // and restore the element type of the result, for example of an array
+        set_arg_element_type(arg, get_arg_result_element_type(arg));
         if (!res_converter) {
-            // when we arrived here from _marshal_cs_object_to_js
-            res_converter = cs_to_js_marshalers.get(element_type);
+            // when we arrived here from _marshal_cs_object_to_js or from a JSExport returning a completed Task,
+            // the result is typed only by the argument itself, which is what the dynamic marshaler reads
+            res_converter = _marshal_cs_object_to_js;
         }
         mono_assert(res_converter, () => `Unknown sub_converter for type ${element_type}. ${jsinteropDoc}`);
 
@@ -331,8 +335,9 @@ function create_task_holder (res_converter?: MarshalerToJs) {
                 promise_control.resolve(undefined);
             } else {
                 if (!res_converter) {
-                    // when we arrived here from _marshal_cs_object_to_js
-                    res_converter = cs_to_js_marshalers.get(type);
+                    // when we arrived here from _marshal_cs_object_to_js,
+                    // the result is typed only by the argument itself, which is what the dynamic marshaler reads
+                    res_converter = _marshal_cs_object_to_js;
                 }
                 mono_assert(res_converter, () => `Unknown sub_converter for type ${type}. ${jsinteropDoc}`);
 

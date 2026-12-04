@@ -518,6 +518,25 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal("resolved", result);
         }
 
+        // a completed Task is returned synchronously, as an already resolved promise
+        [Theory]
+        [MemberData(nameof(MarshalTaskResultArrayCases))]
+        public async Task JsExportCompletedTaskOfObjectWithArrayResult(object value, string expected)
+        {
+            JavaScriptTestHelper.TaskOfObjectResult = value;
+            Task<string> actual = JavaScriptTestHelper.invokeExportAndDescribe(nameof(JavaScriptTestHelper.ReturnCompletedTaskOfObject));
+            Assert.Equal(expected, await actual.WaitAsync(TaskResultTimeout));
+        }
+
+        [Theory]
+        [MemberData(nameof(MarshalTaskResultArrayCases))]
+        public async Task JsExportPendingTaskOfObjectWithArrayResult(object value, string expected)
+        {
+            JavaScriptTestHelper.TaskOfObjectResult = value;
+            Task<string> actual = JavaScriptTestHelper.invokeExportAndDescribe(nameof(JavaScriptTestHelper.ReturnPendingTaskOfObject));
+            Assert.Equal(expected, await actual.WaitAsync(TaskResultTimeout));
+        }
+
         #region Assertion Errors
         [Fact]
         public async Task JsExportTaskOfShortOutOfRange_ThrowsAssertionInTaskContinuation()

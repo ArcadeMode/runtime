@@ -187,6 +187,7 @@ namespace System.Runtime.InteropServices.JavaScript
                     if (GetTaskResultDynamic(task, out object? result))
                     {
                         ToJS(result);
+                        slot.ResultElementType = slot.ElementType;
                         slot.ElementType = slot.Type;
                     }
                     else
@@ -358,6 +359,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 {
                     T result = task.Result;
                     marshaler(ref this, result);
+                    slot.ResultElementType = slot.ElementType;
                     slot.ElementType = slot.Type;
                     slot.Type = MarshalerType.TaskResolved;
                     return;

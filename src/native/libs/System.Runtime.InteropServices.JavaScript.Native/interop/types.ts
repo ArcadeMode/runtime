@@ -136,6 +136,7 @@ export const enum JSMarshalerArgumentOffsets {
     Length = 8,
     Type = 12,
     ElementType = 13,
+    ResultElementType = 14,
     ContextHandle = 16,
     ReceiverShouldFree = 20,
     CallerNativeTID = 24,

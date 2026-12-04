@@ -37,6 +37,7 @@ const enum JSMarshalerArgumentOffsets {
     Length = 8,
     Type = 12,
     ElementType = 13,
+    ResultElementType = 14,
     ContextHandle = 16,
     ReceiverShouldFree = 20,
     CallerNativeTID = 24,
@@ -193,6 +194,13 @@ export function get_arg_type (arg: JSMarshalerArgument): MarshalerType {
 export function get_arg_element_type (arg: JSMarshalerArgument): MarshalerType {
     mono_assert(arg, "Null arg");
     const type = getU8(<any>arg + JSMarshalerArgumentOffsets.ElementType);
+    return <any>type;
+}
+
+// only meaningful together with MarshalerType.TaskResolved, see JSMarshalerArgumentImpl.ResultElementType
+export function get_arg_result_element_type (arg: JSMarshalerArgument): MarshalerType {
+    mono_assert(arg, "Null arg");
+    const type = getU8(<any>arg + JSMarshalerArgumentOffsets.ResultElementType);
     return <any>type;
 }
 

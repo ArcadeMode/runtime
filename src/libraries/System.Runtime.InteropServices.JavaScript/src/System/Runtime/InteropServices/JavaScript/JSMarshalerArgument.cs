@@ -58,6 +58,10 @@ namespace System.Runtime.InteropServices.JavaScript
             internal MarshalerType Type;
             [FieldOffset(13)]
             internal MarshalerType ElementType;
+            // used together with TaskResolved, which moves the Type of the result value into ElementType,
+            // this keeps the ElementType of the result value, for example of an array
+            [FieldOffset(14)]
+            internal MarshalerType ResultElementType;
 
             [FieldOffset(16)]
             internal IntPtr ContextHandle;

@@ -546,6 +546,57 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Same(exex, actualEx);
         }
 
+        // a completed Task is marshaled synchronously, as an already resolved promise
+        [Theory]
+        [MemberData(nameof(MarshalTaskResultArrayCases))]
+        public async Task JsImportCompletedTaskOfObjectWithArrayResult(object value, string expected)
+        {
+            Task<string> actual = JavaScriptTestHelper.awaitAndDescribe_TaskOfObject(CreateTask(value, completed: true));
+            Assert.Equal(expected, await actual.WaitAsync(TaskResultTimeout));
+        }
+
+        [Theory]
+        [MemberData(nameof(MarshalTaskResultArrayCases))]
+        public async Task JsImportPendingTaskOfObjectWithArrayResult(object value, string expected)
+        {
+            Task<string> actual = JavaScriptTestHelper.awaitAndDescribe_TaskOfObject(CreateTask(value, completed: false));
+            Assert.Equal(expected, await actual.WaitAsync(TaskResultTimeout));
+        }
+
+        // Task<object> inside of object is marshaled by the dynamic object marshaler
+        [Theory]
+        [MemberData(nameof(MarshalTaskResultArrayCases))]
+        public async Task JsImportCompletedTaskOfObjectAsObjectWithArrayResult(object value, string expected)
+        {
+            Task<string> actual = JavaScriptTestHelper.awaitAndDescribe_Object(CreateTask(value, completed: true));
+            Assert.Equal(expected, await actual.WaitAsync(TaskResultTimeout));
+        }
+
+        [Theory]
+        [MemberData(nameof(MarshalTaskResultArrayCases))]
+        public async Task JsImportPendingTaskOfObjectAsObjectWithArrayResult(object value, string expected)
+        {
+            Task<string> actual = JavaScriptTestHelper.awaitAndDescribe_Object(CreateTask(value, completed: false));
+            Assert.Equal(expected, await actual.WaitAsync(TaskResultTimeout));
+        }
+
+        // Task<T[]> inside of object, the result is found by reflection and marshaled dynamically
+        [Theory]
+        [MemberData(nameof(MarshalTaskResultArrayCases))]
+        public async Task JsImportCompletedTaskOfArrayAsObject(object value, string expected)
+        {
+            Task<string> actual = JavaScriptTestHelper.awaitAndDescribe_Object(CreateTaskOfArray(value, completed: true));
+            Assert.Equal(expected, await actual.WaitAsync(TaskResultTimeout));
+        }
+
+        [Theory]
+        [MemberData(nameof(MarshalTaskResultArrayCases))]
+        public async Task JsImportPendingTaskOfArrayAsObject(object value, string expected)
+        {
+            Task<string> actual = JavaScriptTestHelper.awaitAndDescribe_Object(CreateTaskOfArray(value, completed: false));
+            Assert.Equal(expected, await actual.WaitAsync(TaskResultTimeout));
+        }
+
         #endregion
 
         #region Views

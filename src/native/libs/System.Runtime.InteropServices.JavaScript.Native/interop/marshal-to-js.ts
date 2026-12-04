@@ -10,9 +10,9 @@ import { GCHandleNull, JavaScriptMarshalerArgSize, MarshalerType } from "./types
 import {
     arrayElementSize, csToJsMarshalers, jsinteropDoc, getMarshalerToCsByType,
     getArg, getArgBool, getArgDate, getArgElementType, getArgF32, getArgF64, getArgGcHandle, getArgI16, getArgI32, getArgI52, getArgI64Big, getArgIntptr,
-    getArgJsHandle, getArgLength, getArgType, getArgU16, getArgU8,
+    getArgJsHandle, getArgLength, getArgResultElementType, getArgType, getArgU16, getArgU8,
     getMarshalerToJsByType, getSignatureArg1Type, getSignatureArg2Type, getSignatureArg3Type, getSignatureResType,
-    setArgType, setJsHandle,
+    setArgElementType, setArgType, setJsHandle,
     isReceiverShouldFree,
 } from "./marshal";
 import { marshalExceptionToCs } from "./marshal-to-cs";
@@ -294,9 +294,12 @@ function tryMarshalSyncTaskToJs(arg: JSMarshalerArgument, type: MarshalerType, r
         }
         // this will change the type to the actual type of the result
         setArgType(arg, elementType);
+        // and restore the element type of the result, for example of an array
+        setArgElementType(arg, getArgResultElementType(arg));
         if (!resConverter) {
-            // when we arrived here from _marshalCsObjectToJs
-            resConverter = csToJsMarshalers.get(elementType);
+            // when we arrived here from _marshalCsObjectToJs or from a JSExport returning a completed Task,
+            // the result is typed only by the argument itself, which is what the dynamic marshaler reads
+            resConverter = _marshalCsObjectToJs;
         }
         dotnetAssert.fastCheck(resConverter, () => `Unknown subConverter for type ${elementType}. ${jsinteropDoc}`);
 
@@ -318,8 +321,9 @@ function createTaskHolder(resConverter?: MarshalerToJs) {
                 pcs.resolve(undefined);
             } else {
                 if (!resConverter) {
-                    // when we arrived here from _marshalCsObjectToJs
-                    resConverter = csToJsMarshalers.get(type);
+                    // when we arrived here from _marshalCsObjectToJs,
+                    // the result is typed only by the argument itself, which is what the dynamic marshaler reads
+                    resConverter = _marshalCsObjectToJs;
                 }
                 dotnetAssert.fastCheck(resConverter, () => `Unknown subConverter for type ${type}. ${jsinteropDoc}`);
 

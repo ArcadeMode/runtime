@@ -592,6 +592,36 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         [return: JSMarshalAs<JSType.Date>]
         internal static partial DateTime ReturnDateTimeWithOffset([JSMarshalAs<JSType.Date>] DateTime date, int offsetMilliseconds);
 
+        [JSImport("awaitAndDescribe", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.String>>]
+        internal static partial Task<string> awaitAndDescribe_TaskOfObject([JSMarshalAs<JSType.Promise<JSType.Any>>] Task<object> value);
+
+        [JSImport("awaitAndDescribe", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.String>>]
+        internal static partial Task<string> awaitAndDescribe_Object([JSMarshalAs<JSType.Any>] object value);
+
+        [JSImport("invokeExportAndDescribe", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.String>>]
+        internal static partial Task<string> invokeExportAndDescribe([JSMarshalAs<JSType.String>] string exportName);
+
+        // the value returned by ReturnCompletedTaskOfObject and ReturnPendingTaskOfObject
+        internal static object TaskOfObjectResult;
+
+        [JSExport]
+        [return: JSMarshalAs<JSType.Promise<JSType.Any>>]
+        internal static Task<object> ReturnCompletedTaskOfObject()
+        {
+            return Task.FromResult(TaskOfObjectResult);
+        }
+
+        [JSExport]
+        [return: JSMarshalAs<JSType.Promise<JSType.Any>>]
+        internal static async Task<object> ReturnPendingTaskOfObject()
+        {
+            await Task.Yield();
+            return TaskOfObjectResult;
+        }
+
         [JSExport]
         internal static Task ReturnCompletedTask()
         {

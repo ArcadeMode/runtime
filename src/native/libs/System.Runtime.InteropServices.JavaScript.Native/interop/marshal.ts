@@ -165,6 +165,13 @@ export function getArgElementType(arg: JSMarshalerArgument): MarshalerType {
     return <any>type;
 }
 
+// only meaningful together with MarshalerType.TaskResolved, see JSMarshalerArgumentImpl.ResultElementType
+export function getArgResultElementType(arg: JSMarshalerArgument): MarshalerType {
+    dotnetAssert.check(arg, "Null arg");
+    const type = dotnetApi.getHeapU8(<any>arg + JSMarshalerArgumentOffsets.ResultElementType);
+    return <any>type;
+}
+
 export function setArgType(arg: JSMarshalerArgument, type: MarshalerType): void {
     dotnetAssert.check(arg, "Null arg");
     dotnetApi.setHeapU8(<any>arg + JSMarshalerArgumentOffsets.Type, type);

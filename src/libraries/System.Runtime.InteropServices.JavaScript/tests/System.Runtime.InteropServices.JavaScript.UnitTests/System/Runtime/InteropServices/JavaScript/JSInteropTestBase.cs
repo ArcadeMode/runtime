@@ -168,6 +168,41 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             yield return new object[] { null };
         }
 
+        // arrays used as the result of a Task marshaled to JS, with the description of what JS receives
+        public static IEnumerable<object[]> MarshalTaskResultArrayCases()
+        {
+            yield return new object[] { new byte[] { 1, 2, 3 }, "Uint8Array:[1,2,3]" };
+            yield return new object[] { new int[] { 1, 2, 3 }, "Int32Array:[1,2,3]" };
+            yield return new object[] { new int[] { }, "Int32Array:[]" };
+            yield return new object[] { new float[] { 1.5f, 2.5f }, "Float32Array:[1.5,2.5]" };
+            yield return new object[] { new double[] { 1.5, 2.5 }, "Float64Array:[1.5,2.5]" };
+            yield return new object[] { new string[] { "a", "b" }, "Array:[string:a,string:b]" };
+            yield return new object[] { new object[] { "a", 1.5 }, "Array:[string:a,number:1.5]" };
+        }
+
+        // a promise which never settles fails the test instead of hanging it
+        protected static readonly TimeSpan TaskResultTimeout = TimeSpan.FromSeconds(10);
+
+        // a Task<T[]> of the exact array type, already completed or completing later
+        protected static Task CreateTaskOfArray(object array, bool completed) => array switch
+        {
+            byte[] value => CreateTask(value, completed),
+            int[] value => CreateTask(value, completed),
+            float[] value => CreateTask(value, completed),
+            double[] value => CreateTask(value, completed),
+            string[] value => CreateTask(value, completed),
+            object[] value => CreateTask(value, completed),
+            _ => throw new ArgumentException($"Unexpected array type {array.GetType()}", nameof(array)),
+        };
+
+        protected static Task<T> CreateTask<T>(T value, bool completed) => completed ? Task.FromResult(value) : CompleteLater(value);
+
+        private static async Task<T> CompleteLater<T>(T value)
+        {
+            await Task.Yield();
+            return value;
+        }
+
         public static IEnumerable<object[]> MarshalBooleanCases()
         {
             yield return new object[] { true };

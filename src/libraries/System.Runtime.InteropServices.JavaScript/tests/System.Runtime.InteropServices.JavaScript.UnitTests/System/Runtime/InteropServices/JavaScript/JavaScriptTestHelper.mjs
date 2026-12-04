@@ -303,6 +303,25 @@ export async function invokeReturnCompletedTask() {
     return "resolved";
 }
 
+// describes a marshaled value as JS sees it, including the kind of array, e.g. "Int32Array:[1,2,3]"
+function describeValue(value) {
+    if (value === null || value === undefined) return String(value);
+    if (Array.isArray(value)) return `Array:[${value.map(describeValue).join(",")}]`;
+    if (ArrayBuffer.isView(value)) return `${value.constructor.name}:[${Array.from(value).join(",")}]`;
+    return `${typeof value}:${value}`;
+}
+
+export async function awaitAndDescribe(promise) {
+    const value = await promise;
+    return describeValue(value);
+}
+
+// calls a parameterless [JSExport] returning a Task and describes what its promise resolved to
+export async function invokeExportAndDescribe(exportName) {
+    const value = await resolveExport(exportName)();
+    return describeValue(value);
+}
+
 function resolveExport(exportName) {
     const fn = dllExports.System.Runtime.InteropServices.JavaScript.Tests.JavaScriptTestHelper[exportName];
     if (typeof fn !== "function") throw new Error(`No such export ${exportName}`);
