@@ -354,6 +354,48 @@ namespace JSImportGenerator.Unit.Tests
             }
             """;
 
+        public static readonly string NullableOutput = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                [return: JSMarshalAs<JSType.BigInt>]
+                public static partial long? Import1(
+                    int? a1,
+                    [JSMarshalAs<JSType.Number>] long? a2,
+                    [JSMarshalAs<JSType.Date>] DateTime? a3,
+                    [JSMarshalAs<JSType.String>] char? a4);
+
+                [JSExport]
+                [return: JSMarshalAs<JSType.Number>]
+                public static double? Export1(
+                    bool? a1,
+                    [JSMarshalAs<JSType.BigInt>] long? a2,
+                    [JSMarshalAs<JSType.Date>] DateTimeOffset? a3) => throw null;
+            }
+            """;
+
+        public static readonly string NullablesToFail = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                internal static partial void Nullables(
+                    long? a1,
+                    DateTime? a2,
+                    DateTimeOffset? a3,
+                    [JSMarshalAs<JSType.String>] int? a4,
+                    [JSMarshalAs<JSType.Number>] Guid? a5,
+                    [JSMarshalAs<JSType.Discard>] int? a6);
+            }
+            """;
+
         public static readonly string NestedDeclarations = """
             using System.Runtime.InteropServices.JavaScript;
 
