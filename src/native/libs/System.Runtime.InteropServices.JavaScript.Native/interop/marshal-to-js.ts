@@ -73,83 +73,43 @@ export function bindArgMarshalToJs(signature: JSFunctionSignature, type: JSMarsh
     return <BoundMarshalerToJs><any>bindConverterToJs(signature, type, marshalerKind, index * JavaScriptMarshalerArgSize);
 }
 
-function _marshalBoolToJs(arg: JSMarshalerArgument): boolean | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalBoolToJs(arg: JSMarshalerArgument): boolean {
     return getArgBool(arg);
 }
 
-function _marshalByteToJs(arg: JSMarshalerArgument): number | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalByteToJs(arg: JSMarshalerArgument): number {
     return getArgU8(arg);
 }
 
-function _marshalCharToJs(arg: JSMarshalerArgument): number | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalCharToJs(arg: JSMarshalerArgument): number {
     return getArgU16(arg);
 }
 
-function _marshalInt16ToJs(arg: JSMarshalerArgument): number | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalInt16ToJs(arg: JSMarshalerArgument): number {
     return getArgI16(arg);
 }
 
-export function marshalInt32ToJs(arg: JSMarshalerArgument): number | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+export function marshalInt32ToJs(arg: JSMarshalerArgument): number {
     return getArgI32(arg);
 }
 
-function _marshalInt52ToJs(arg: JSMarshalerArgument): number | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalInt52ToJs(arg: JSMarshalerArgument): number {
     return getArgI52(arg);
 }
 
-function _marshalBigint64ToJs(arg: JSMarshalerArgument): bigint | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalBigint64ToJs(arg: JSMarshalerArgument): bigint {
     return getArgI64Big(arg);
 }
 
-function _marshalFloatToJs(arg: JSMarshalerArgument): number | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalFloatToJs(arg: JSMarshalerArgument): number {
     return getArgF32(arg);
 }
 
-function _marshalDoubleToJs(arg: JSMarshalerArgument): number | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalDoubleToJs(arg: JSMarshalerArgument): number {
     return getArgF64(arg);
 }
 
-function _marshalIntptrToJs(arg: JSMarshalerArgument): number | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+function _marshalIntptrToJs(arg: JSMarshalerArgument): number {
     return getArgIntptr(arg);
 }
 
@@ -157,21 +117,12 @@ function _marshalNullToJs(): null {
     return null;
 }
 
-function _marshalDatetimeToJs(arg: JSMarshalerArgument): Date | null {
-    const kind = getArgKind(arg);
-    if (kind === MarshalerKind.None) {
-        return null;
-    }
+function _marshalDatetimeToJs(arg: JSMarshalerArgument): Date {
     return getArgDate(arg);
 }
 
 // NOTE: at the moment, this can't dispatch async calls (with Task/Promise return type). Therefore we don't have to worry about pre-created Task.
-function _marshalDelegateToJs(arg: JSMarshalerArgument, resConverter?: MarshalerToJs, arg1Converter?: MarshalerToCs, arg2Converter?: MarshalerToCs, arg3Converter?: MarshalerToCs): Function | null {
-    const kind = getArgKind(arg);
-    if (kind === MarshalerKind.None) {
-        return null;
-    }
-
+function _marshalDelegateToJs(arg: JSMarshalerArgument, resConverter?: MarshalerToJs, arg1Converter?: MarshalerToCs, arg2Converter?: MarshalerToCs, arg3Converter?: MarshalerToCs): Function {
     const gcHandle = getArgGcHandle(arg);
     let result = lookupJsOwnedObject(gcHandle);
     if (result === null || result === undefined) {
@@ -202,7 +153,7 @@ export class TaskHolder {
     }
 }
 
-export function marshalTaskToJs(arg: JSMarshalerArgument, resConverter?: MarshalerToJs): Promise<any> | null {
+export function marshalTaskToJs(arg: JSMarshalerArgument, resConverter?: MarshalerToJs): Promise<any> {
     const kind = getArgKind(arg);
     // this path is used only when Task is passed as argument to JSImport and virtual JSHandle would be used
     dotnetAssert.check(kind != MarshalerKind.TaskPreCreated, "Unexpected Task type: TaskPreCreated");
@@ -280,10 +231,7 @@ export function endMarshalTaskToJs(args: JSMarshalerArguments, eagerPromise: Pro
     return eagerPromise;
 }
 
-function tryMarshalSyncTaskToJs(arg: JSMarshalerArgument, kind: MarshalerKind, resConverter?: MarshalerToJs): Promise<any> | null | false {
-    if (kind === MarshalerKind.None) {
-        return null;
-    }
+function tryMarshalSyncTaskToJs(arg: JSMarshalerArgument, kind: MarshalerKind, resConverter?: MarshalerToJs): Promise<any> | false {
     if (kind === MarshalerKind.TaskRejected) {
         // the completed-Task shortcut moved the exception kind into ElementKind
         setArgKind(arg, getArgElementKind(arg));
@@ -334,11 +282,7 @@ function createTaskHolder(resConverter?: MarshalerToJs) {
 export const nullableStringToJs = nullableToJs(marshalStringToJs);
 const _nullableCsObjectToJs = nullableToJs(_marshalCsObjectToJs);
 
-export function marshalStringToJs(arg: JSMarshalerArgument): string | null {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
+export function marshalStringToJs(arg: JSMarshalerArgument): string {
     const buffer = getArgIntptr(arg);
     const len = getArgLength(arg) * 2;
     const value = dotnetBrowserUtilsExports.utf16ToString(<any>buffer, <any>buffer + len);
@@ -346,11 +290,8 @@ export function marshalStringToJs(arg: JSMarshalerArgument): string | null {
     return value;
 }
 
-export function marshalExceptionToJs(arg: JSMarshalerArgument): Error | null {
+export function marshalExceptionToJs(arg: JSMarshalerArgument): Error {
     const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
     if (kind == MarshalerKind.JSException) {
         // this is JSException roundtrip
         const jsHandle = getArgJsHandle(arg);
@@ -363,7 +304,7 @@ export function marshalExceptionToJs(arg: JSMarshalerArgument): Error | null {
     if (result === null || result === undefined) {
         // this will create new ManagedError
         const message = marshalStringToJs(arg);
-        result = new ManagedError(message!);
+        result = new ManagedError(message);
 
         if (BuildConfiguration === "Debug") {
             (result as any)[proxyDebugSymbol] = `C# Exception with GCHandle ${gcHandle}`;
@@ -375,10 +316,6 @@ export function marshalExceptionToJs(arg: JSMarshalerArgument): Error | null {
 }
 
 function _marshalJsObjectToJs(arg: JSMarshalerArgument): any {
-    const kind = getArgKind(arg);
-    if (kind == MarshalerKind.None) {
-        return null;
-    }
     const jsHandle = getArgJsHandle(arg);
     const jsObj = getJSObjectFromJSHandle(jsHandle);
     dotnetAssert.fastCheck(jsObj !== undefined, () => `JS object JSHandle ${jsHandle} was not found`);
@@ -387,9 +324,6 @@ function _marshalJsObjectToJs(arg: JSMarshalerArgument): any {
 
 function _marshalCsObjectToJs(arg: JSMarshalerArgument): any {
     const marshalerKind = getArgKind(arg);
-    if (marshalerKind == MarshalerKind.None) {
-        return null;
-    }
     if (marshalerKind == MarshalerKind.JSObject) {
         const jsHandle = getArgJsHandle(arg);
         const jsObj = getJSObjectFromJSHandle(jsHandle);
@@ -439,17 +373,14 @@ function _bindArrayToJs(elementKind: MarshalerKind, elementConverter: MarshalerT
         dotnetAssert.check(elementConverter, "Expected an element converter");
         return _slotArrayToJs(elementConverter!);
     }
-    return _copyArraysToJs.get(elementKind) || ((arg: JSMarshalerArgument) => _unsupportedArrayToJs(arg, elementKind));
+    return _copyArraysToJs.get(elementKind) || (() => _unsupportedArrayToJs(elementKind));
 }
 
 // numeric elements are copied in one go, by element type
 const _copyArraysToJs = new Map<MarshalerKind, MarshalerToJs>();
 
 function _copyArrayToJs(shift: number, heapView: () => Uint8Array | Int32Array | Float32Array | Float64Array): MarshalerToJs {
-    return (arg: JSMarshalerArgument): TypedArray | null => {
-        if (getArgKind(arg) == MarshalerKind.None) {
-            return null;
-        }
+    return (arg: JSMarshalerArgument): TypedArray => {
         const bufferPtr = getArgIntptr(arg);
         const length = getArgLength(arg);
         const bufferOffset = fixupPointer(bufferPtr, shift);
@@ -460,10 +391,7 @@ function _copyArrayToJs(shift: number, heapView: () => Uint8Array | Int32Array |
 }
 
 function _slotArrayToJs(elementConverter: MarshalerToJs): MarshalerToJs {
-    return (arg: JSMarshalerArgument): Array<any> | null => {
-        if (getArgKind(arg) == MarshalerKind.None) {
-            return null;
-        }
+    return (arg: JSMarshalerArgument): Array<any> => {
         const bufferPtr = getArgIntptr(arg);
         const length = getArgLength(arg);
         const result = new Array(length);
@@ -476,10 +404,7 @@ function _slotArrayToJs(elementConverter: MarshalerToJs): MarshalerToJs {
 }
 
 // an element type that arrays don't support fails when a value arrives
-function _unsupportedArrayToJs(arg: JSMarshalerArgument, elementKind: MarshalerKind): null {
-    if (getArgKind(arg) == MarshalerKind.None) {
-        return null;
-    }
+function _unsupportedArrayToJs(elementKind: MarshalerKind): never {
     dotnetAssert.fastCheck(arrayElementSize(elementKind) != -1, () => `Element type ${elementKind} not supported`);
     throw new Error(`NotImplementedException ${elementKind}. ${jsinteropDoc}`);
 }
@@ -487,10 +412,10 @@ function _unsupportedArrayToJs(arg: JSMarshalerArgument, elementKind: MarshalerK
 // The dynamic object path learns an array's element type from its slot, and looks the converter up here.
 const _dynamicArraysToJs = new Map<MarshalerKind, MarshalerToJs>();
 
-function _marshalDynamicArrayToJs(arg: JSMarshalerArgument): Array<any> | TypedArray | null {
+function _marshalDynamicArrayToJs(arg: JSMarshalerArgument): Array<any> | TypedArray {
     const elementKind = getArgElementKind(arg);
     const converter = _dynamicArraysToJs.get(elementKind);
-    return converter ? converter(arg) : _unsupportedArrayToJs(arg, elementKind);
+    return converter ? converter(arg) : _unsupportedArrayToJs(elementKind);
 }
 
 function _memoryViewTypeOf(elementKind: MarshalerKind): MemoryViewType | undefined {
