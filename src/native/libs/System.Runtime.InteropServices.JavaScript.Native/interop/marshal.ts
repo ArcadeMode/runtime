@@ -147,7 +147,10 @@ export function bindConverterToCs(signature: JSFunctionSignature, type: JSMarsha
     if (!converter) {
         return undefined;
     }
-    const resConverter = bindTypeToCs(signature, getSignatureResType(signature, type));
+    // A Task with no result gets the converter that writes None, because its holder still settles the result slot,
+    // which C# ignores. Any other converter would marshal what the promise resolved to, for nothing.
+    const resConverter = bindTypeToCs(signature, getSignatureResType(signature, type))
+        || (kind === MarshalerKind.Task ? jsToCsMarshalers.get(MarshalerKind.Void) : undefined);
     const isDelegate = kind === MarshalerKind.Action || kind === MarshalerKind.Function;
     const arg1Converter = isDelegate ? bindTypeToJs(signature, getSignatureArg1Type(signature, type)) : undefined;
     const arg2Converter = isDelegate ? bindTypeToJs(signature, getSignatureArg2Type(signature, type)) : undefined;

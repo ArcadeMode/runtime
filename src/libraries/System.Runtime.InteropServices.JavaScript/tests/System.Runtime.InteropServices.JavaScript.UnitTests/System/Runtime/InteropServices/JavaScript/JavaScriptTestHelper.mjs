@@ -480,6 +480,32 @@ export async function awaitvoid(arg1) {
     // console.log("awaitvoid done");
 }
 
+// a promise that resolves to a value, imported as a Task with no result
+let lastVoidTaskValue;
+export function resolveVoidTaskWith(value) {
+    lastVoidTaskValue = undefined;
+    switch (value) {
+        case "object":
+            lastVoidTaskValue = { value };
+            return Promise.resolve(lastVoidTaskValue);
+        case "pending-object":
+            lastVoidTaskValue = { value };
+            return new Promise(resolve => setTimeout(() => resolve(lastVoidTaskValue), 10));
+        case "bigint":
+            return Promise.resolve(1n);
+        case "int16array":
+            return Promise.resolve(new Int16Array(2));
+        default:
+            return Promise.resolve(undefined);
+    }
+}
+
+// the JSHandle JS gave the last object, or -1 for none
+export function lastVoidTaskValueJSHandle() {
+    const jsHandle = lastVoidTaskValue && lastVoidTaskValue[Symbol.for("wasm cs_owned_jsHandle")];
+    return jsHandle === undefined ? -1 : jsHandle;
+}
+
 export function thenvoid(arg1) {
     //console.log("thenvoid:" + typeof arg1);
     arg1.then(() => {

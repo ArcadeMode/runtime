@@ -558,6 +558,23 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal(new int[] { 1, 2 }, Assert.IsType<int[]>(await actual0));
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task JsImportObjectArrayTaskObjectWithNullResult(bool completed)
+        {
+            // a Task<object> that JS doesn't know the result type of: null goes through the dynamic converter, both ways
+            var tcs = new TaskCompletionSource<object?>();
+            if (completed)
+            {
+                tcs.SetResult(null);
+            }
+            var actual = JavaScriptTestHelper.echo1_ObjectArray(new object[] { tcs.Task });
+            var actual0 = Assert.IsType<Task<object>>(actual[0]);
+            tcs.TrySetResult(null);
+            Assert.Null(await actual0);
+        }
+
         #endregion
 
         #region Views
@@ -1513,6 +1530,20 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             await Task.Delay(100);
             Assert.True(task.IsCompleted);
             await task;
+        }
+
+        [Theory]
+        [InlineData("undefined")]
+        [InlineData("object")]
+        [InlineData("pending-object")]
+        [InlineData("bigint")]
+        [InlineData("int16array")]
+        public async Task JsImportTaskIgnoresWhatThePromiseResolvesTo(string value)
+        {
+            // A Task has no result, so JS doesn't marshal the value: an object gets no JSHandle that C# would never release,
+            // and a value with no C# type, such as a bigint, doesn't fault the Task.
+            await JavaScriptTestHelper.resolveVoidTaskWith(value);
+            Assert.Equal(-1, JavaScriptTestHelper.lastVoidTaskValueJSHandle());
         }
 
         [Fact]
