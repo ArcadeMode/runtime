@@ -56,7 +56,7 @@ namespace Microsoft.Interop.JavaScript
                 case { TypeInfo: JSInvalidTypeInfo }:
                     return new(ResolvedGenerator.NotSupported(info, context, new(info)), MarshalerKind.None);
 
-                // task of an array or a delegate, or a delegate with a task argument or result
+                // task of an array, a delegate or a nullable, or a delegate with a task or nullable argument or result
                 case { TypeInfo: JSTypeInfo nested } when IsNested(nested):
                     return CreateNested(info, context, isToJs, nested, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
 
@@ -95,7 +95,7 @@ namespace Microsoft.Interop.JavaScript
             }
         }
 
-        // A Task of an array or a delegate, or a delegate with a Task argument or result.
+        // A Task of an array, a delegate or a nullable, or a delegate with a Task or nullable argument or result.
         private static bool IsNested(JSTypeInfo typeInfo) => typeInfo switch
         {
             JSTaskTypeInfo { ResultTypeInfo: not JSSimpleTypeInfo } => true,
@@ -163,15 +163,23 @@ namespace Microsoft.Interop.JavaScript
                 return CreateNested(info, context, isToJs, typeInfo, jsTypeArgument.Type, jsTypeArgument.Arguments.Array);
             }
 
-            KnownManagedType[] argumentTypes = typeInfo switch
+            ResolvedGeneratorAndType child;
+            if (typeInfo is JSNullableTypeInfo nullable)
             {
-                JSTaskTypeInfo { ResultTypeInfo.KnownType: KnownManagedType.Void } => [],
-                JSTaskTypeInfo task => [task.ResultTypeInfo.KnownType],
-                JSArrayTypeInfo array => [array.ElementTypeInfo.KnownType],
-                JSFunctionTypeInfo function => function.ArgsTypeInfo.Select(static argument => argument.KnownType).ToArray(),
-                _ => [],
-            };
-            ResolvedGeneratorAndType child = Create(info, context, isToJs, typeInfo.KnownType, argumentTypes, jsTypeArgument.Type, jsTypeArgument.ArgumentTypes);
+                child = CreateNullable(info, context, isToJs, nullable, jsTypeArgument.Type);
+            }
+            else
+            {
+                KnownManagedType[] argumentTypes = typeInfo switch
+                {
+                    JSTaskTypeInfo { ResultTypeInfo.KnownType: KnownManagedType.Void } => [],
+                    JSTaskTypeInfo task => [task.ResultTypeInfo.KnownType],
+                    JSArrayTypeInfo array => [array.ElementTypeInfo.KnownType],
+                    JSFunctionTypeInfo function => function.ArgsTypeInfo.Select(static argument => argument.KnownType).ToArray(),
+                    _ => [],
+                };
+                child = Create(info, context, isToJs, typeInfo.KnownType, argumentTypes, jsTypeArgument.Type, jsTypeArgument.ArgumentTypes);
+            }
             if (!child.Generator.IsResolvedWithoutErrors)
             {
                 return child;
@@ -186,7 +194,8 @@ namespace Microsoft.Interop.JavaScript
             return child with { Binding = binding };
         }
 
-        // Resolves a Nullable<T> with the rules for T: the annotation names the JS type of T, and T needs one where it would on its own.
+        // Resolves a Nullable<T> with the rules for T, at the top level or as a child: the annotation names the JS type of T.
+        // At the top level T needs one where it would on its own; as a child it always needs one, like any child of a nested type.
         // The generator for T writes the code: the ToJS and ToManaged overloads for T? have the same names as those for T.
         private static ResolvedGeneratorAndType CreateNullable(TypePositionInfo info, StubCodeContext context, bool isToJs, JSNullableTypeInfo nullable, JSTypeFlags jsType)
         {

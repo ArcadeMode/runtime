@@ -285,6 +285,27 @@ namespace JSImportGenerator.Unit.Tests
                 [return: JSMarshalAs<JSType.Function<JSType.Promise<JSType.Function<JSType.Number>>>>]
                 public static partial Func<Task<Action<int>>> ImportAsyncCallbackOfDelegate(
                     [JSMarshalAs<JSType.Function<JSType.Promise<JSType.Function<JSType.Promise<JSType.Number>>>>>] Func<Task<Func<Task<int>>>> value);
+
+                // a nullable as a Task result or a delegate argument; the annotation names the JS type of its underlying type
+                [JSImport("taskOfNullable")]
+                [return: JSMarshalAs<JSType.Promise<JSType.BigInt>>]
+                public static partial Task<long?> ImportTaskOfNullable(
+                    [JSMarshalAs<JSType.Promise<JSType.Date>>] Task<DateTime?> value);
+
+                [JSExport]
+                [return: JSMarshalAs<JSType.Promise<JSType.Number>>]
+                public static Task<int?> ExportTaskOfNullable(
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.Boolean>>] Func<double?, bool?> value) => throw null;
+
+                [JSImport("delegateOfNullable")]
+                [return: JSMarshalAs<JSType.Function<JSType.Number, JSType.Promise<JSType.Number>>>]
+                public static partial Func<int?, Task<int?>> ImportDelegateOfNullable(
+                    [JSMarshalAs<JSType.Function<JSType.BigInt, JSType.String>>] Action<long?, char?> value);
+
+                [JSExport]
+                [return: JSMarshalAs<JSType.Function<JSType.Date>>]
+                public static Action<DateTimeOffset?> ExportDelegateOfNullable(
+                    [JSMarshalAs<JSType.Promise<JSType.Function<JSType.Number>>>] Task<Action<byte?>> value) => throw null;
             }
             """;
 
@@ -310,9 +331,11 @@ namespace JSImportGenerator.Unit.Tests
                     [JSMarshalAs<JSType.Promise<JSType.MemoryView>>] Task<ArraySegment<byte>> a11,
                     [JSMarshalAs<JSType.Function<JSType.MemoryView>>] Action<ArraySegment<byte>> a12,
                     [JSMarshalAs<JSType.Function<JSType.MemoryView>>] Func<ArraySegment<byte>> a13,
-                    [JSMarshalAs<JSType.Function<JSType.Number>>] Action<int?> a14,
-                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>] Func<int?, int?> a15,
-                    [JSMarshalAs<JSType.Promise<JSType.Function>>] Task<Func<Task<int>>> a16);
+                    Task<int?> a14,
+                    [JSMarshalAs<JSType.Function<JSType.String>>] Action<int?> a15,
+                    [JSMarshalAs<JSType.Promise<JSType.Function>>] Task<Func<Task<int>>> a16,
+                    [JSMarshalAs<JSType.Promise<JSType.Number>>] Task<DateTime?> a17,
+                    [JSMarshalAs<JSType.Promise<JSType.Number>>] Task<Guid?> a18);
             }
             """;
 
@@ -393,6 +416,25 @@ namespace JSImportGenerator.Unit.Tests
                     [JSMarshalAs<JSType.String>] int? a4,
                     [JSMarshalAs<JSType.Number>] Guid? a5,
                     [JSMarshalAs<JSType.Discard>] int? a6);
+            }
+            """;
+
+        public static readonly string NestedNullableOutput = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                [return: JSMarshalAs<JSType.Promise<JSType.BigInt>>]
+                public static partial Task<long?> Import1(
+                    [JSMarshalAs<JSType.Function<JSType.BigInt, JSType.Promise<JSType.Date>>>] Func<long?, Task<DateTime?>> a1);
+
+                [JSExport]
+                [return: JSMarshalAs<JSType.Promise<JSType.Number>>]
+                public static Task<int?> Export1(
+                    [JSMarshalAs<JSType.Function<JSType.BigInt>>] Action<long?> a1) => throw null;
             }
             """;
 

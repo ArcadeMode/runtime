@@ -90,7 +90,9 @@ namespace Microsoft.Interop.JavaScript
                 managedIdentifier += suffix;
             }
             string modifier = toManaged ? "out " : "";
-            string method = toManaged ? GetToManagedMethod(bindingType.Kind) : GetToJSMethod(bindingType.Kind);
+            // a nullable goes through the method for its underlying type: ToJSBig and ToManagedBig take a long? too
+            MarshalerKind kind = bindingType.Kind == MarshalerKind.Nullable ? bindingType.Arguments![0].Kind : bindingType.Kind;
+            string method = toManaged ? GetToManagedMethod(kind) : GetToJSMethod(kind);
             writer.WriteLine($"static (ref {Constants.JSMarshalerArgumentGlobal} {argumentIdentifier}, {modifier}{sourceType.FullTypeName} {managedIdentifier}) =>");
             writer.WriteLine('{');
             writer.Indent++;

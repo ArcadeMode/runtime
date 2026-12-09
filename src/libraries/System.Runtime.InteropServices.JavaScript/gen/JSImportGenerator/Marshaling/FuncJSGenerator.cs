@@ -6,7 +6,7 @@ using System.Runtime.InteropServices.JavaScript;
 
 namespace Microsoft.Interop.JavaScript
 {
-    // argumentBindingTypes is set when an argument or the result is a Task
+    // argumentBindingTypes is set when an argument or the result is a Task or a nullable
     internal sealed class FuncJSGenerator(TypePositionInfo info, StubCodeContext context, bool isAction, MarshalerKind[] argumentMarshalerKinds, JSBindingType[]? argumentBindingTypes = null) : BaseJSGenerator(info, context)
     {
         public override void Generate(IndentedTextWriter writer, StubIdentifierContext context)

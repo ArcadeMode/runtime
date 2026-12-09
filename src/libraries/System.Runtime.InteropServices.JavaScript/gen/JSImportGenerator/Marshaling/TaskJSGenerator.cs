@@ -5,7 +5,7 @@ using System.Runtime.InteropServices.JavaScript;
 
 namespace Microsoft.Interop.JavaScript
 {
-    // resultBindingType is set when the result is an array or a delegate
+    // resultBindingType is set when the result is an array, a delegate or a nullable
     internal sealed class TaskJSGenerator(TypePositionInfo info, StubCodeContext context, MarshalerKind resultMarshalerKind, JSBindingType? resultBindingType = null) : BaseJSGenerator(info, context)
     {
         public override void Generate(IndentedTextWriter writer, StubIdentifierContext context)
