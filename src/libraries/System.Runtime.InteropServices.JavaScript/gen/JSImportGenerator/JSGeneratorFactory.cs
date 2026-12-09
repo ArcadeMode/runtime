@@ -66,7 +66,7 @@ namespace Microsoft.Interop.JavaScript
 
                 // nullable
                 case { TypeInfo: JSNullableTypeInfo nullable }:
-                    return Create(info, context, isToJs, nullable.KnownType, [nullable.ResultTypeInfo.KnownType], jsMarshalingInfo.JSType, null);
+                    return CreateNullable(info, context, isToJs, nullable, jsMarshalingInfo.JSType);
 
                 // array
                 case { TypeInfo: JSArrayTypeInfo array }:
@@ -186,6 +186,18 @@ namespace Microsoft.Interop.JavaScript
             return child with { Binding = binding };
         }
 
+        // Resolves a Nullable<T> with the rules for T: the annotation names the JS type of T, and T needs one where it would on its own.
+        // The generator for T writes the code: the ToJS and ToManaged overloads for T? have the same names as those for T.
+        private static ResolvedGeneratorAndType CreateNullable(TypePositionInfo info, StubCodeContext context, bool isToJs, JSNullableTypeInfo nullable, JSTypeFlags jsType)
+        {
+            ResolvedGeneratorAndType underlying = Create(info, context, isToJs, nullable.ResultTypeInfo.KnownType, [], jsType, new(ImmutableArray<JSTypeFlags>.Empty));
+            if (!underlying.Generator.IsResolvedWithoutErrors)
+            {
+                return underlying;
+            }
+            return underlying with { Kind = MarshalerKind.Nullable, SubKinds = [underlying.Kind] };
+        }
+
         private static ResolvedGeneratorAndType Fail(TypePositionInfo info, StubCodeContext context, string failReason)
         {
             return new(
@@ -244,38 +256,6 @@ namespace Microsoft.Interop.JavaScript
                 (KnownManagedType.DateTime, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
                 (KnownManagedType.DateTimeOffset, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
                 (KnownManagedType.Object, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-
-                // nullable
-                (KnownManagedType.Nullable, JSTypeFlags.Boolean, [KnownManagedType.Boolean], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Boolean), MarshalerKind.Nullable, [MarshalerKind.Boolean]),
-                (KnownManagedType.Nullable, JSTypeFlags.Number, [KnownManagedType.Byte], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Byte), MarshalerKind.Nullable, [MarshalerKind.Byte]),
-                (KnownManagedType.Nullable, JSTypeFlags.String, [KnownManagedType.Char], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Char), MarshalerKind.Nullable, [MarshalerKind.Char]),
-                (KnownManagedType.Nullable, JSTypeFlags.Number, [KnownManagedType.Int16], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int16), MarshalerKind.Nullable, [MarshalerKind.Int16]),
-                (KnownManagedType.Nullable, JSTypeFlags.Number, [KnownManagedType.Int32], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int32), MarshalerKind.Nullable, [MarshalerKind.Int32]),
-                (KnownManagedType.Nullable, JSTypeFlags.Number, [KnownManagedType.Int64], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int52), MarshalerKind.Nullable, [MarshalerKind.Int52]),
-                (KnownManagedType.Nullable, JSTypeFlags.BigInt, [KnownManagedType.Int64], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.BigInt64), MarshalerKind.Nullable, [MarshalerKind.BigInt64]),
-                (KnownManagedType.Nullable, JSTypeFlags.Number, [KnownManagedType.Single], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Single), MarshalerKind.Nullable, [MarshalerKind.Single]),
-                (KnownManagedType.Nullable, JSTypeFlags.Number, [KnownManagedType.Double], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Double), MarshalerKind.Nullable, [MarshalerKind.Double]),
-                (KnownManagedType.Nullable, JSTypeFlags.Number, [KnownManagedType.IntPtr], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.IntPtr), MarshalerKind.Nullable, [MarshalerKind.IntPtr]),
-                (KnownManagedType.Nullable, JSTypeFlags.Date, [KnownManagedType.DateTime], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.DateTime), MarshalerKind.Nullable, [MarshalerKind.DateTime]),
-                (KnownManagedType.Nullable, JSTypeFlags.Date, [KnownManagedType.DateTimeOffset], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.DateTimeOffset), MarshalerKind.Nullable, [MarshalerKind.DateTimeOffset]),
-
-                // nullable missing
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.Boolean], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Boolean), MarshalerKind.Nullable, [MarshalerKind.Boolean]),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.Byte], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Byte), MarshalerKind.Nullable, [MarshalerKind.Byte]),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.Char], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Char), MarshalerKind.Nullable, [MarshalerKind.Char]),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.Int16], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int16), MarshalerKind.Nullable, [MarshalerKind.Int16]),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.Int32], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int32), MarshalerKind.Nullable, [MarshalerKind.Int32]),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.Single], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Single), MarshalerKind.Nullable, [MarshalerKind.Single]),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.Double], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Double), MarshalerKind.Nullable, [MarshalerKind.Double]),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.IntPtr], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.IntPtr), MarshalerKind.Nullable, [MarshalerKind.IntPtr]),
-
-                // nullable forced
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.Int64], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.DateTime], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Nullable, JSTypeFlags.Missing, [KnownManagedType.DateTimeOffset], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-
-                (KnownManagedType.Nullable, _, _, _) => failWithReason(SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
-
 
                 // task
                 (KnownManagedType.Task, JSTypeFlags.Promise, [], [JSTypeFlags.Void]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Void), MarshalerKind.Task, []),
