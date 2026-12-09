@@ -866,3 +866,18 @@ export function getNullableRecorder() {
 export function describeLastNullable() {
     return lastNullable === null ? "null" : `${typeof lastNullable}:${lastNullable}`;
 }
+
+// for JSInteropBenchmark
+export function benchEchoInt32(value) {
+    return value;
+}
+
+export function benchResolveString(value) {
+    return Promise.resolve(value);
+}
+
+const benchFormat = value => Promise.resolve("v" + value);
+
+export function benchTaskOfFunc() {
+    return Promise.resolve(benchFormat);
+}
