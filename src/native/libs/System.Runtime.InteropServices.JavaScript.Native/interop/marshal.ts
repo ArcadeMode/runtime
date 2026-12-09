@@ -42,21 +42,67 @@ export function getMarshalerToJsByKind(marshalerKind: MarshalerKind): MarshalerT
     return converter;
 }
 
-// Binds the C#->JS converter for a type, with its children already bound, so that nested types get their own converters.
+// The null node from C# to JS: None is null, and the converter behind it only sees values.
+// It carries the converter's children and the slot's offset, so it is the only closure in front of the converter.
+export function nullableToJs(converter: MarshalerToJs, offset = 0, resConverter?: MarshalerToJs, arg1Converter?: MarshalerToCs, arg2Converter?: MarshalerToCs, arg3Converter?: MarshalerToCs): MarshalerToJs {
+    return (arg: JSMarshalerArgument) => {
+        const slot: JSMarshalerArgument = <any>arg + offset;
+        return getArgKind(slot) === MarshalerKind.None
+            ? null
+            : converter(slot, resConverter, arg1Converter, arg2Converter, arg3Converter);
+    };
+}
+
+// The null node from JS to C#: null and undefined are None, which C# reads as null, or as the default of a value type
+// that isn't nullable. The converter behind it only sees values.
+export function nullableToCs(converter: MarshalerToCs, offset = 0, resConverter?: MarshalerToCs, arg1Converter?: MarshalerToJs, arg2Converter?: MarshalerToJs, arg3Converter?: MarshalerToJs): MarshalerToCs {
+    return (arg: JSMarshalerArgument, value: any) => {
+        const slot: JSMarshalerArgument = <any>arg + offset;
+        if (value === null || value === undefined) {
+            setArgKind(slot, MarshalerKind.None);
+        } else {
+            converter(slot, value, resConverter, arg1Converter, arg2Converter, arg3Converter);
+        }
+    };
+}
+
+// Besides Nullable<T>, C# writes None only for these: the reference types a signature can hold.
+function isReferenceKind(kind: MarshalerKind): boolean {
+    switch (kind) {
+        case MarshalerKind.String:
+        case MarshalerKind.Object:
+        case MarshalerKind.JSObject:
+        case MarshalerKind.Exception:
+        case MarshalerKind.JSException:
+        case MarshalerKind.Array:
+        case MarshalerKind.Task:
+        case MarshalerKind.Action:
+        case MarshalerKind.Function:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Binds the C# -> JS converter for a type, with its children already bound, so that nested types get their own converters,
+// and is the one place in this direction that decides the null node.
 // A Task result and a delegate result go the same way as their parent; delegate arguments go the other way.
 // An array, span or segment is bound by its element type, which goes the same way as the array.
-// A leaf is today's by-type converter, without an extra closure.
-export function bindTypeToJs(signature: JSFunctionSignature, type: JSMarshalerType): MarshalerToJs | undefined {
-    const kind = getTypeKind(type);
+// kind is the type's own, or the top level's choice for its position, such as TaskPreCreated, which gets no node.
+// offset is the slot's offset in the arguments at the top level, and 0 for a child: it goes into the one closure
+// in front of the converter, so the top level adds no call of its own.
+export function bindConverterToJs(signature: JSFunctionSignature, type: JSMarshalerType, kind: MarshalerKind, offset = 0): MarshalerToJs | undefined {
     if (kind === MarshalerKind.Nullable) {
-        // the marshaler is the same as for the underlying primitive type
-        return bindTypeToJs(signature, getSignatureResType(signature, type));
+        // Nullable<T>: the node in front of T, which as a value type has none of its own
+        return nullableToJs(bindTypeToJs(signature, getSignatureResType(signature, type))!, offset);
     }
     const elementBinder = csToJsElementBinders.get(kind);
     if (elementBinder) {
         // the element type is read once here, and picks the converter
         const elementType = getSignatureArg1Type(signature, type);
-        return elementBinder(getTypeKind(elementType), bindTypeToJs(signature, elementType));
+        const converter = elementBinder(getTypeKind(elementType), bindTypeToJs(signature, elementType));
+        // an array is a reference type; a span or a segment is a value type with a default of its own
+        return kind === MarshalerKind.Array ? nullableToJs(converter, offset) : _atOffsetToJs(converter, offset);
     }
     const converter = getMarshalerToJsByKind(kind);
     if (!converter) {
@@ -67,24 +113,35 @@ export function bindTypeToJs(signature: JSFunctionSignature, type: JSMarshalerTy
     const arg1Converter = isDelegate ? bindTypeToCs(signature, getSignatureArg1Type(signature, type)) : undefined;
     const arg2Converter = isDelegate ? bindTypeToCs(signature, getSignatureArg2Type(signature, type)) : undefined;
     const arg3Converter = isDelegate ? bindTypeToCs(signature, getSignatureArg3Type(signature, type)) : undefined;
-    if (!resConverter && !arg1Converter && !arg2Converter && !arg3Converter) {
-        return converter;
+    if (isReferenceKind(kind)) {
+        // a reference type is a nullable type: string is string?
+        return nullableToJs(converter, offset, resConverter, arg1Converter, arg2Converter, arg3Converter);
     }
-    return (arg: JSMarshalerArgument) => converter(arg, resConverter, arg1Converter, arg2Converter, arg3Converter);
+    if (!resConverter && !arg1Converter && !arg2Converter && !arg3Converter) {
+        // a leaf is the by-type converter, without an extra closure
+        return _atOffsetToJs(converter, offset);
+    }
+    return (arg: JSMarshalerArgument) => converter(<any>arg + offset, resConverter, arg1Converter, arg2Converter, arg3Converter);
 }
 
-// The JS->C# mirror of bindTypeToJs.
-export function bindTypeToCs(signature: JSFunctionSignature, type: JSMarshalerType): MarshalerToCs | undefined {
-    const kind = getTypeKind(type);
+export function bindTypeToJs(signature: JSFunctionSignature, type: JSMarshalerType): MarshalerToJs | undefined {
+    return bindConverterToJs(signature, type, getTypeKind(type));
+}
+
+// The JS -> C# mirror of bindConverterToJs. JS has no non-nullable values, so null can reach every type,
+// and every type gets the node except ArraySegment and Span, value types with a default of their own.
+export function bindConverterToCs(signature: JSFunctionSignature, type: JSMarshalerType, kind: MarshalerKind, offset = 0): MarshalerToCs | undefined {
     if (kind === MarshalerKind.Nullable) {
-        // the marshaler is the same as for the underlying primitive type
-        return bindTypeToCs(signature, getSignatureResType(signature, type));
+        // Nullable<T> is T, which has the node already
+        const underlyingType = getSignatureResType(signature, type);
+        return bindConverterToCs(signature, underlyingType, getTypeKind(underlyingType), offset);
     }
     const elementBinder = jsToCsElementBinders.get(kind);
     if (elementBinder) {
         // the element type is read once here, and picks the converter
         const elementType = getSignatureArg1Type(signature, type);
-        return elementBinder(getTypeKind(elementType), bindTypeToCs(signature, elementType));
+        const converter = elementBinder(getTypeKind(elementType), bindTypeToCs(signature, elementType));
+        return kind === MarshalerKind.Array ? nullableToCs(converter, offset) : _atOffsetToCs(converter, offset);
     }
     const converter = getMarshalerToCsByKind(kind);
     if (!converter) {
@@ -95,10 +152,20 @@ export function bindTypeToCs(signature: JSFunctionSignature, type: JSMarshalerTy
     const arg1Converter = isDelegate ? bindTypeToJs(signature, getSignatureArg1Type(signature, type)) : undefined;
     const arg2Converter = isDelegate ? bindTypeToJs(signature, getSignatureArg2Type(signature, type)) : undefined;
     const arg3Converter = isDelegate ? bindTypeToJs(signature, getSignatureArg3Type(signature, type)) : undefined;
-    if (!resConverter && !arg1Converter && !arg2Converter && !arg3Converter) {
-        return converter;
-    }
-    return (arg: JSMarshalerArgument, value: any) => converter(arg, value, resConverter, arg1Converter, arg2Converter, arg3Converter);
+    return nullableToCs(converter, offset, resConverter, arg1Converter, arg2Converter, arg3Converter);
+}
+
+export function bindTypeToCs(signature: JSFunctionSignature, type: JSMarshalerType): MarshalerToCs | undefined {
+    return bindConverterToCs(signature, type, getTypeKind(type));
+}
+
+// a converter with no node and no children: itself for a child, and a closure that adds the offset at the top level
+function _atOffsetToJs(converter: MarshalerToJs, offset: number): MarshalerToJs {
+    return offset === 0 ? converter : (arg: JSMarshalerArgument) => converter(<any>arg + offset);
+}
+
+function _atOffsetToCs(converter: MarshalerToCs, offset: number): MarshalerToCs {
+    return offset === 0 ? converter : (arg: JSMarshalerArgument, value: any) => converter(<any>arg + offset, value);
 }
 
 export function allocStackFrame(size: number): JSMarshalerArguments {

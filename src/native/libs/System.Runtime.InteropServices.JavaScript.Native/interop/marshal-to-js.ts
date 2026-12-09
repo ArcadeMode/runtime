@@ -11,7 +11,7 @@ import {
     arrayElementSize, csToJsElementBinders, csToJsMarshalers, jsinteropDoc,
     getArg, getArgBool, getArgDate, getArgElementKind, getArgF32, getArgF64, getArgGcHandle, getArgI16, getArgI32, getArgI52, getArgI64Big, getArgIntptr,
     getArgJsHandle, getArgLength, getArgKind, getArgU16, getArgU8,
-    bindTypeToCs, bindTypeToJs, getMarshalerToJsByKind, getSignatureArg1Type, getSignatureArg2Type, getSignatureArg3Type, getSignatureResType,
+    bindConverterToJs,
     setArgKind, setJsHandle,
     isReceiverShouldFree,
 } from "./marshal";
@@ -70,26 +70,8 @@ export function bindArgMarshalToJs(signature: JSFunctionSignature, type: JSMarsh
     if (marshalerKind === MarshalerKind.None || marshalerKind === MarshalerKind.Void || marshalerKind === MarshalerKind.Discard || marshalerKind === MarshalerKind.DiscardNoWait) {
         return undefined;
     }
-    const argOffset = index * JavaScriptMarshalerArgSize;
-
-    if (csToJsElementBinders.has(marshalerKind)) {
-        // an array, span or segment is bound by its element type, the same way as a child
-        const elementBound = bindTypeToJs(signature, type)!;
-        return (args: JSMarshalerArguments) => elementBound(<any>args + argOffset);
-    }
-
-    // the children are bound recursively; marshalerKind may be a position-specific choice of the caller, such as TaskPreCreated
-    const isDelegate = marshalerKind === MarshalerKind.Action || marshalerKind === MarshalerKind.Function;
-    const resMarshaler = bindTypeToJs(signature, getSignatureResType(signature, type));
-    const arg1Marshaler = isDelegate ? bindTypeToCs(signature, getSignatureArg1Type(signature, type)) : undefined;
-    const arg2Marshaler = isDelegate ? bindTypeToCs(signature, getSignatureArg2Type(signature, type)) : undefined;
-    const arg3Marshaler = isDelegate ? bindTypeToCs(signature, getSignatureArg3Type(signature, type)) : undefined;
-    // a nullable uses the converter of its underlying primitive type, which is the Result child bound above
-    const converter = marshalerKind === MarshalerKind.Nullable ? resMarshaler! : getMarshalerToJsByKind(marshalerKind)!;
-
-    return (args: JSMarshalerArguments) => {
-        return converter(<any>args + argOffset, resMarshaler, arg1Marshaler, arg2Marshaler, arg3Marshaler);
-    };
+    // bound like a child, with the slot's offset; marshalerKind may be a position-specific choice of the caller, such as TaskPreCreated
+    return <BoundMarshalerToJs><any>bindConverterToJs(signature, type, marshalerKind, index * JavaScriptMarshalerArgSize);
 }
 
 function _marshalBoolToJs(arg: JSMarshalerArgument): boolean | null {
