@@ -507,9 +507,8 @@ function _marshalSpanToJs(arg: JSMarshalerArgument, elementType?: MarshalerType)
 function _marshalArraySegmentToJs(arg: JSMarshalerArgument, elementType?: MarshalerType): ArraySegment {
     dotnetAssert.check(!!elementType, "Expected valid elementType parameter");
 
-    const isDefault = getArgType(arg) == MarshalerType.None;
-    const bufferPtr = isDefault ? 0 : getArgIntptr(arg);
-    const length = isDefault ? 0 : getArgLength(arg);
+    const bufferPtr = getArgIntptr(arg);
+    const length = getArgLength(arg);
     let result: ArraySegment | null = null;
     if (elementType == MarshalerType.Byte) {
         result = new ArraySegment(<any>bufferPtr, length, MemoryViewType.Byte);
@@ -521,9 +520,6 @@ function _marshalArraySegmentToJs(arg: JSMarshalerArgument, elementType?: Marsha
         result = new ArraySegment(<any>bufferPtr, length, MemoryViewType.Single);
     } else {
         throw new Error(`NotImplementedException ${elementType}. ${jsinteropDoc}`);
-    }
-    if (isDefault) {
-        return result;
     }
     const gcHandle = getArgGcHandle(arg);
     if (BuildConfiguration === "Debug") {
