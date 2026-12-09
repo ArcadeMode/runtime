@@ -17,7 +17,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToManaged(out JSObject? value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = null;
                 return;
@@ -38,7 +38,7 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             if (value == null)
             {
-                slot.Kind = MarshalerKind.None;
+                slot.Type = MarshalerType.None;
                 // Note: when null JSObject is passed as argument, it can't be used to capture the target thread in JSProxyContext.CapturedInstance
                 // in case there is no other argument to capture it from, the call will be dispatched according to JSProxyContext.Default
             }
@@ -58,7 +58,7 @@ namespace System.Runtime.InteropServices.JavaScript
                     Environment.FailFast($"ContextHandle mismatch, ManagedThreadId: {Environment.CurrentManagedThreadId}. {Environment.NewLine} {Environment.StackTrace}");
                 }
 #endif
-                slot.Kind = MarshalerKind.JSObject;
+                slot.Type = MarshalerType.JSObject;
                 slot.JSHandle = value.JSHandle;
             }
         }
@@ -73,7 +73,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public unsafe void ToManaged(out JSObject?[]? value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = null;
                 return;
@@ -103,13 +103,13 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             if (value == null)
             {
-                slot.Kind = MarshalerKind.None;
+                slot.Type = MarshalerType.None;
                 return;
             }
             slot.Length = value.Length;
             int bytes = value.Length * sizeof(JSMarshalerArgument);
-            slot.Kind = MarshalerKind.Array;
-            slot.ElementKind = MarshalerKind.JSObject;
+            slot.Type = MarshalerType.Array;
+            slot.ElementType = MarshalerType.JSObject;
             JSMarshalerArgument* payload = (JSMarshalerArgument*)NativeMemory.Alloc((nuint)bytes);
             Unsafe.InitBlock(payload, 0, (uint)bytes);
             for (int i = 0; i < slot.Length; i++)

@@ -17,7 +17,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToManaged(out byte value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = default;
                 return;
@@ -35,7 +35,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToJS(byte value)
         {
-            slot.Kind = MarshalerKind.Byte;
+            slot.Type = MarshalerType.Byte;
             slot.ByteValue = value;
         }
 
@@ -49,7 +49,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToManaged(out byte? value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = null;
                 return;
@@ -69,12 +69,12 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             if (value.HasValue)
             {
-                slot.Kind = MarshalerKind.Byte;
+                slot.Type = MarshalerType.Byte;
                 slot.ByteValue = value.Value;
             }
             else
             {
-                slot.Kind = MarshalerKind.None;
+                slot.Type = MarshalerType.None;
             }
         }
 
@@ -85,7 +85,7 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="value">The value to be marshaled.</param>
         public unsafe void ToManaged(out byte[]? value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = null;
                 return;
@@ -104,13 +104,13 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             if (value == null)
             {
-                slot.Kind = MarshalerKind.None;
+                slot.Type = MarshalerType.None;
                 return;
             }
             slot.Length = value.Length;
-            slot.Kind = MarshalerKind.Array;
+            slot.Type = MarshalerType.Array;
             slot.IntPtrValue = (IntPtr)NativeMemory.Alloc((nuint)(value.Length * sizeof(byte)));
-            slot.ElementKind = MarshalerKind.Byte;
+            slot.ElementType = MarshalerType.Byte;
             Marshal.Copy(value, 0, slot.IntPtrValue, slot.Length);
         }
 
@@ -122,7 +122,7 @@ namespace System.Runtime.InteropServices.JavaScript
         // this only supports array round-trip, there is no way how to create ArraySegment in JS
         public unsafe void ToManaged(out ArraySegment<byte> value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = default;
                 return;
@@ -142,10 +142,10 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             if (value.Array == null)
             {
-                slot.Kind = MarshalerKind.None;
+                slot.Type = MarshalerType.None;
                 return;
             }
-            slot.Kind = MarshalerKind.ArraySegment;
+            slot.Type = MarshalerType.ArraySegment;
             var ctx = ToJSContext;
             slot.GCHandle = ctx.GetJSOwnedObjectGCHandle(value.Array, GCHandleType.Pinned);
             var refPtr = (IntPtr)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(value.Array));
@@ -173,7 +173,7 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             slot.Length = value.Length;
             slot.IntPtrValue = (IntPtr)Unsafe.AsPointer(ref value.GetPinnableReference());
-            slot.Kind = MarshalerKind.Span;
+            slot.Type = MarshalerType.Span;
         }
     }
 }

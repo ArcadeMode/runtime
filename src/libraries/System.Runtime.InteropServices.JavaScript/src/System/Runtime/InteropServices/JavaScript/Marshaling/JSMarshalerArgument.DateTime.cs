@@ -17,7 +17,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToManaged(out DateTimeOffset value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = default;
                 return;
@@ -35,7 +35,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToJS(DateTimeOffset value)
         {
-            slot.Kind = MarshalerKind.DateTimeOffset;
+            slot.Type = MarshalerType.DateTimeOffset;
             slot.DoubleValue = (double)value.ToUnixTimeMilliseconds();
         }
 
@@ -49,7 +49,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToManaged(out DateTimeOffset? value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = null;
                 return;
@@ -69,12 +69,12 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             if (value.HasValue)
             {
-                slot.Kind = MarshalerKind.DateTimeOffset;
+                slot.Type = MarshalerType.DateTimeOffset;
                 slot.DoubleValue = value.Value.ToUnixTimeMilliseconds(); ;
             }
             else
             {
-                slot.Kind = MarshalerKind.None;
+                slot.Type = MarshalerType.None;
             }
         }
 
@@ -88,7 +88,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToManaged(out DateTime value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = default;
                 return;
@@ -106,7 +106,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToJS(DateTime value)
         {
-            slot.Kind = MarshalerKind.DateTime;
+            slot.Type = MarshalerType.DateTime;
             slot.DoubleValue = new DateTimeOffset(value.Ticks, TimeSpan.Zero).ToUnixTimeMilliseconds();
         }
 
@@ -120,7 +120,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public void ToManaged(out DateTime? value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (slot.Type == MarshalerType.None)
             {
                 value = null;
                 return;
@@ -140,12 +140,12 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             if (value.HasValue)
             {
-                slot.Kind = MarshalerKind.DateTime;
+                slot.Type = MarshalerType.DateTime;
                 slot.DoubleValue = new DateTimeOffset(value.Value.Ticks, TimeSpan.Zero).ToUnixTimeMilliseconds();
             }
             else
             {
-                slot.Kind = MarshalerKind.None;
+                slot.Type = MarshalerType.None;
             }
         }
     }

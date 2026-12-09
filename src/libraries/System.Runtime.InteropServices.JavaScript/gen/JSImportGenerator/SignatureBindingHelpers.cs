@@ -22,12 +22,12 @@ namespace Microsoft.Interop.JavaScript
                 }
                 first = false;
 
-                var (baseKind, subKinds) = JSGeneratorResolver.GetMarshallerTypeForBinding(element, context);
-                writer.Write(MarshalerKindName(baseKind));
-                if (subKinds is not null)
+                var (baseType, subTypes) = JSGeneratorResolver.GetMarshallerTypeForBinding(element, context);
+                writer.Write(MarshalerTypeName(baseType));
+                if (subTypes is not null)
                 {
                     writer.Write('(');
-                    writer.Write(string.Join(", ", subKinds.Select(MarshalerKindName)));
+                    writer.Write(string.Join(", ", subTypes.Select(MarshalerTypeName)));
                     writer.Write(')');
                 }
             }
@@ -35,9 +35,9 @@ namespace Microsoft.Interop.JavaScript
             return writer.ToString();
         }
 
-        private static string MarshalerKindName(MarshalerKind marshalerKind)
+        private static string MarshalerTypeName(MarshalerType marshalerType)
         {
-            return Constants.JSMarshalerTypeGlobalDot + marshalerKind;
+            return Constants.JSMarshalerTypeGlobalDot + marshalerType;
         }
     }
 }

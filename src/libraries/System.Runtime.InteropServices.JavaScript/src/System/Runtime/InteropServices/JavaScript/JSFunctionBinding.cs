@@ -66,15 +66,15 @@ namespace System.Runtime.InteropServices.JavaScript
         internal struct JSBindingType
         {
             [FieldOffset(0)]
-            internal MarshalerKind Kind;
+            internal MarshalerType Type;
             [FieldOffset(16)]
-            internal MarshalerKind ResultMarshalerKind;
+            internal MarshalerType ResultMarshalerType;
             [FieldOffset(20)]
-            internal MarshalerKind Arg1MarshalerKind;
+            internal MarshalerType Arg1MarshalerType;
             [FieldOffset(24)]
-            internal MarshalerKind Arg2MarshalerKind;
+            internal MarshalerType Arg2MarshalerType;
             [FieldOffset(28)]
-            internal MarshalerKind Arg3MarshalerKind;
+            internal MarshalerType Arg3MarshalerType;
         }
 
         internal unsafe int ArgumentCount
@@ -233,7 +233,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 Interop.Runtime.InvokeJSFunction(functionHandle, (nint)ptr);
                 ref JSMarshalerArgument exceptionArg = ref arguments[0];
-                if (exceptionArg.slot.Kind != MarshalerKind.None)
+                if (exceptionArg.slot.Type != MarshalerType.None)
                 {
                     JSHostImplementation.ThrowException(ref exceptionArg);
                 }
@@ -265,7 +265,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 Interop.Runtime.InvokeJSFunctionSend(jsFunction.ProxyContext.JSNativeTID, functionHandle, args);
 
                 ref JSMarshalerArgument exceptionArg = ref arguments[0];
-                if (exceptionArg.slot.Kind != MarshalerKind.None)
+                if (exceptionArg.slot.Type != MarshalerType.None)
                 {
                     JSHostImplementation.ThrowException(ref exceptionArg);
                 }
@@ -299,7 +299,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 // pre-allocate the result handle and Task
                 var holder = targetContext.CreatePromiseHolder();
                 preCreatedHolder = holder;
-                res.slot.Kind = MarshalerKind.TaskPreCreated;
+                res.slot.Type = MarshalerType.TaskPreCreated;
                 res.slot.GCHandle = holder.GCHandle;
 #if FEATURE_WASM_MANAGED_THREADS
                 res.slot.IntPtrValue = (IntPtr)holder.State;
@@ -317,7 +317,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
             if (signature.IsDiscardNoWait)
             {
-                arguments[1].slot.Kind = MarshalerKind.DiscardNoWait;
+                arguments[1].slot.Type = MarshalerType.DiscardNoWait;
             }
 
 #if FEATURE_WASM_MANAGED_THREADS
@@ -329,7 +329,7 @@ namespace System.Runtime.InteropServices.JavaScript
                     InvokeJSImportCurrent(signature, arguments);
 
                     // if js synchronously returned null
-                    if (signature.IsAsync && arguments[1].slot.Kind == MarshalerKind.None)
+                    if (signature.IsAsync && arguments[1].slot.Type == MarshalerType.None)
                     {
                         targetContext.ReleasePromiseHolder(preCreatedHolder!.GCHandle);
                         // cleared so the catch below does not release it a second time
@@ -377,7 +377,7 @@ namespace System.Runtime.InteropServices.JavaScript
             if (signature.IsAsync)
             {
                 // if js synchronously returned null
-                if (arguments[1].slot.Kind == MarshalerKind.None)
+                if (arguments[1].slot.Type == MarshalerType.None)
                 {
                     targetContext.ReleasePromiseHolder(preCreatedHolder!.GCHandle);
                 }
@@ -400,7 +400,7 @@ namespace System.Runtime.InteropServices.JavaScript
             }
 
             ref JSMarshalerArgument exceptionArg = ref arguments[0];
-            if (exceptionArg.slot.Kind != MarshalerKind.None)
+            if (exceptionArg.slot.Type != MarshalerType.None)
             {
                 JSHostImplementation.ThrowException(ref exceptionArg);
             }
@@ -424,7 +424,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 // this will be blocking until resolved by that thread
                 Interop.Runtime.InvokeJSImportSyncSend(targetContext.JSNativeTID, sig, args);
 
-                if (exc.slot.Kind != MarshalerKind.None)
+                if (exc.slot.Type != MarshalerType.None)
                 {
                     JSHostImplementation.ThrowException(ref exc);
                 }
@@ -490,7 +490,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 fixed (JSMarshalerArgument* ptr = arguments)
                 {
                     Interop.Runtime.ResolveOrRejectPromise((nint)ptr);
-                    if (exc.slot.Kind != MarshalerKind.None)
+                    if (exc.slot.Type != MarshalerType.None)
                     {
                         JSHostImplementation.ThrowException(ref exc);
                     }
