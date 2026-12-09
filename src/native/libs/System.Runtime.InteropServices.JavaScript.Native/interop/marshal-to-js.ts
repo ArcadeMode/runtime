@@ -11,11 +11,11 @@ import {
     arrayElementSize, csToJsElementBinders, csToJsMarshalers, jsinteropDoc,
     getArg, getArgBool, getArgDate, getArgElementKind, getArgF32, getArgF64, getArgGcHandle, getArgI16, getArgI32, getArgI52, getArgI64Big, getArgIntptr,
     getArgJsHandle, getArgLength, getArgKind, getArgU16, getArgU8,
-    bindConverterToJs,
+    bindConverterToJs, nullableToJs,
     setArgKind, setJsHandle,
     isReceiverShouldFree,
 } from "./marshal";
-import { marshalExceptionToCs } from "./marshal-to-cs";
+import { nullableExceptionToCs } from "./marshal-to-cs";
 import { lookupJsOwnedObject, getJsHandleFromJSObject, getJSObjectFromJSHandle, registerWithJsvHandle, releaseCSOwnedObject, setupManagedProxy, teardownManagedProxy, proxyDebugSymbol, eagerTaskHandleSymbol } from "./gc-handles";
 import { assertRuntimeRunning, fixupPointer, isRuntimeRunning } from "./utils";
 import { ArraySegment, ManagedError, ManagedObject, MemoryViewType, Span } from "./marshaled-types";
@@ -59,7 +59,8 @@ export function initializeMarshalersToJs(): void {
         _copyArraysToJs.set(MarshalerKind.Double, _copyArrayToJs(3, () => dotnetApi.localHeapViewF64()));
         _copyArraysToJs.set(MarshalerKind.Single, _copyArrayToJs(2, () => dotnetApi.localHeapViewF32()));
         for (const elementKind of [MarshalerKind.String, MarshalerKind.Object, MarshalerKind.JSObject, MarshalerKind.Byte, MarshalerKind.Int32, MarshalerKind.Double, MarshalerKind.Single]) {
-            _dynamicArraysToJs.set(elementKind, _bindArrayToJs(elementKind, csToJsMarshalers.get(elementKind)));
+            // an element of string[], object[] or JSObject[] can be null; the numeric arrays don't call it
+            _dynamicArraysToJs.set(elementKind, _bindArrayToJs(elementKind, nullableToJs(csToJsMarshalers.get(elementKind)!)));
         }
     }
 }
@@ -329,6 +330,10 @@ function createTaskHolder(resConverter?: MarshalerToJs) {
     return holder;
 }
 
+// The converters called outside the type tree, where the value can be null, go through the same node as in the tree.
+export const nullableStringToJs = nullableToJs(marshalStringToJs);
+const _nullableCsObjectToJs = nullableToJs(_marshalCsObjectToJs);
+
 export function marshalStringToJs(arg: JSMarshalerArgument): string | null {
     const kind = getArgKind(arg);
     if (kind == MarshalerKind.None) {
@@ -397,7 +402,7 @@ function _marshalCsObjectToJs(arg: JSMarshalerArgument): any {
 
     if (marshalerKind == MarshalerKind.Task || marshalerKind == MarshalerKind.TaskResolved || marshalerKind == MarshalerKind.TaskRejected) {
         // a Task<object>: its result is dynamic too
-        return marshalTaskToJs(arg, _marshalCsObjectToJs);
+        return marshalTaskToJs(arg, _nullableCsObjectToJs);
     }
 
     if (marshalerKind == MarshalerKind.Object) {
@@ -574,6 +579,6 @@ export function resolveOrRejectPromise(args: JSMarshalerArguments): void {
             Module._free(args as any);
             dotnetAssert.fastCheck(false, () => `Failed to resolve or reject promise. ${ex}`);
         }
-        marshalExceptionToCs(exc, ex);
+        nullableExceptionToCs(exc, ex);
     }
 }

@@ -10,7 +10,7 @@ import { JavaScriptMarshalerArgSize, MarshalerKind } from "./types";
 import {
     arrayElementSize, bindConverterToCs, getArg,
     getArgKind, getArgGcHandle,
-    jsToCsElementBinders, jsToCsMarshalers, jsInteropState,
+    jsToCsElementBinders, jsToCsMarshalers, jsInteropState, nullableToCs,
     setArgBool, setArgDate, setArgElementKind, setArgF32, setArgF64, setArgI16, setArgI32, setArgI52, setArgI64Big, setArgIntptr, setArgLength, setArgProxyContext,
     setArgKind, setArgU16, setArgU8, setGcHandle, setJsHandle,
     jsinteropDoc,
@@ -57,7 +57,8 @@ export function initializeMarshalersToCs(): void {
         _copyArraysToCs.set(MarshalerKind.Double, _copyArrayToCs(MarshalerKind.Double, 3, Float64Array, () => dotnetApi.localHeapViewF64()));
         _copyArraysToCs.set(MarshalerKind.Single, _copyArrayToCs(MarshalerKind.Single, 2, Float32Array, () => dotnetApi.localHeapViewF32()));
         for (const elementKind of [MarshalerKind.Object, MarshalerKind.Byte, MarshalerKind.Int32, MarshalerKind.Double, MarshalerKind.Single]) {
-            _dynamicArraysToCs.set(elementKind, _bindArrayToCs(elementKind, jsToCsMarshalers.get(elementKind)));
+            // an element of object[] can be null; the numeric arrays don't call it
+            _dynamicArraysToCs.set(elementKind, _bindArrayToCs(elementKind, nullableToCs(jsToCsMarshalers.get(elementKind)!)));
         }
     }
 }
@@ -240,7 +241,7 @@ function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConv
             }
 
         } catch (ex) {
-            marshalExceptionToCs(exc, ex);
+            nullableExceptionToCs(exc, ex);
         } finally {
             jsInteropState.isPendingSynchronousCall = previousPendingSynchronousCall;
         }
@@ -290,6 +291,11 @@ export function marshalTaskToCs(arg: JSMarshalerArgument, value: Promise<any>, r
 
     value.then(data => holder.resolve(data), reason => holder.reject(reason));
 }
+
+// The converters called outside the type tree, where the value can be null, go through the same node as in the tree.
+// JS can throw null or undefined, which a catch block passes on as the exception: None, as before.
+export const nullableExceptionToCs = nullableToCs(marshalExceptionToCs);
+const _nullableCsObjectToCs = nullableToCs(marshalCsObjectToCs);
 
 export function marshalExceptionToCs(arg: JSMarshalerArgument, value: any): void {
     if (value === null || value === undefined) {
@@ -379,7 +385,7 @@ export function marshalCsObjectToCs(arg: JSMarshalerArgument, value: any): void 
                 throw new Error("NotImplementedException: TypedArray");
             } else if (isThenable(value)) {
                 // a Task<object>: its result is dynamic too
-                marshalTaskToCs(arg, value, marshalCsObjectToCs);
+                marshalTaskToCs(arg, value, _nullableCsObjectToCs);
             } else if (value instanceof Span) {
                 throw new Error("NotImplementedException: Span");
             } else if (jsType == "object") {

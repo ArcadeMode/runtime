@@ -140,6 +140,11 @@ export function throw0fn() {
     throw new Error('throw-0-msg');
 }
 
+// throws a value that isn't an Error: null or undefined
+export function throwValue(value) {
+    throw value === "null" ? null : undefined;
+}
+
 export function returnError() {
     return new Error('this-is-error');
 }
