@@ -7,7 +7,7 @@ using Xunit;
 
 namespace System.Runtime.InteropServices.JavaScript.Tests
 {
-    // A Task or a delegate that nests an array, a delegate or a Task, end to end.
+    // A Task or a delegate that nests an array, a delegate, a Task or a nullable, end to end.
     // The first part goes through the generator; the hand-bound part reaches shapes the generator doesn't accept yet.
     public class JSNestedTypesTest : JSInteropTestBase, IAsyncLifetime
     {
@@ -348,34 +348,86 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
         #endregion
 
-        #region Hand-bound: shapes the generator doesn't accept yet
-
-        private static JSFunctionBinding? s_resolveValue;
-        private static JSFunctionBinding? s_callWithNumbers;
-        private static JSFunctionBinding? s_mapNumbers;
-        private static JSFunctionBinding? s_callWithCallback;
+        #region Nullable inside a Task or a delegate
 
         [Theory]
         [InlineData(5)]
+        [InlineData(0)]
         [InlineData(null)]
-        public async Task HandBoundTaskOfNullable(int? value)
+        public async Task TaskOfNullableFromJS(int? value)
         {
-            Assert.Equal(value, await InvokeTaskOfNullable(value));
+            Assert.Equal(value, await JavaScriptTestHelper.resolveValue_NullableInt32(value));
         }
 
-        private static Task<int?> InvokeTaskOfNullable(int? value)
+        // beyond 2^53, so the value only survives as a BigInt
+        [Theory]
+        [InlineData(1L << 60)]
+        [InlineData(0L)]
+        [InlineData(null)]
+        public async Task TaskOfNullableBigIntFromJS(long? value)
         {
-            s_resolveValue ??= JSFunctionBinding.BindJSFunction("resolveValue", "JavaScriptTestHelper",
-                [JSMarshalerType.Task(JSMarshalerType.Nullable(JSMarshalerType.Int32)), JSMarshalerType.Nullable(JSMarshalerType.Int32)]);
-
-            Span<JSMarshalerArgument> arguments = stackalloc JSMarshalerArgument[3];
-            arguments[0].Initialize();
-            arguments[1].Initialize();
-            arguments[2].ToJS(value);
-            JSFunctionBinding.InvokeJS(s_resolveValue, arguments);
-            arguments[1].ToManaged(out Task<int?>? result, static (ref JSMarshalerArgument argument, out int? item) => argument.ToManaged(out item));
-            return result!;
+            Assert.Equal(value, await JavaScriptTestHelper.resolveValue_NullableBigInt64(value));
         }
+
+        // C# to JS to a JSExport that awaits it, and the JSExport's Task back to JS and to C#
+        [Theory]
+        [InlineData(5, false)]
+        [InlineData(0, false)]
+        [InlineData(null, false)]
+        [InlineData(5, true)]
+        [InlineData(0, true)]
+        [InlineData(null, true)]
+        public async Task TaskOfNullableRoundTrips(int? value, bool pending)
+        {
+            Task<int?> task = pending ? JavaScriptTestHelper.Delayed(value) : Task.FromResult(value);
+            Assert.Equal(value, await JavaScriptTestHelper.invoke1_TaskOfNullableInt32(task, nameof(JavaScriptTestHelper.AwaitTaskOfNullableInt32)));
+        }
+
+        // Maps null to 0 and 0 to null, so a converter that mixes up null and 0 fails in both directions
+        private static int? MapNullable(int? value) => value switch
+        {
+            null => 0,
+            0 => null,
+            _ => value + 1,
+        };
+
+        // C# calls a JS function: the argument goes C# to JS, the result JS to C#
+        [Theory]
+        [InlineData(null, 0)]
+        [InlineData(0, null)]
+        [InlineData(5, 6)]
+        public void FuncOfNullableFromJS(int? value, int? expected)
+        {
+            Func<int?, int?> mapper = JavaScriptTestHelper.getNullableMapper();
+            Assert.Equal(expected, mapper(value));
+        }
+
+        // JS calls a C# Func: the argument goes JS to C#, the result C# to JS
+        [Fact]
+        public void FuncOfNullableToJS()
+        {
+            Assert.Equal("[0,null,6]", JavaScriptTestHelper.callNullableMapper(MapNullable));
+        }
+
+        // C# calls a JS Action, which records what it got; JS must see null, not undefined or 0
+        [Theory]
+        [InlineData(null, "null")]
+        [InlineData(0, "number:0")]
+        [InlineData(5, "number:5")]
+        public void ActionOfNullableFromJS(int? value, string expected)
+        {
+            Action<int?> recorder = JavaScriptTestHelper.getNullableRecorder();
+            recorder(value);
+            Assert.Equal(expected, JavaScriptTestHelper.describeLastNullable());
+        }
+
+        #endregion
+
+        #region Hand-bound: shapes the generator doesn't accept yet
+
+        private static JSFunctionBinding? s_callWithNumbers;
+        private static JSFunctionBinding? s_mapNumbers;
+        private static JSFunctionBinding? s_callWithCallback;
 
         // JS calls the Action with an array
         [Fact]
@@ -549,90 +601,6 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             await Task.Yield();
             tcs.SetResult(new ArraySegment<byte>(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }, 2, 4));
             Assert.Equal(3 + 4 + 5 + 6, await sum);
-        }
-
-        #endregion
-
-        #region Hand-bound: delegates with a Nullable argument or result
-
-        private static JSFunctionBinding? s_getNullableMapper;
-        private static JSFunctionBinding? s_callNullableMapper;
-        private static JSFunctionBinding? s_getNullableRecorder;
-        private static JSFunctionBinding? s_describeLastNullable;
-
-        // Maps null to 0 and 0 to null, so a converter that mixes up null and 0 fails in both directions
-        private static int? MapNullable(int? value) => value switch
-        {
-            null => 0,
-            0 => null,
-            _ => value + 1,
-        };
-
-        // C# calls a JS function: the argument goes C# to JS, the result JS to C#
-        [Theory]
-        [InlineData(null, 0)]
-        [InlineData(0, null)]
-        [InlineData(5, 6)]
-        public void HandBoundFuncOfNullableFromJS(int? value, int? expected)
-        {
-            s_getNullableMapper ??= JSFunctionBinding.BindJSFunction("getNullableMapper", "JavaScriptTestHelper",
-                [JSMarshalerType.Function(JSMarshalerType.Nullable(JSMarshalerType.Int32), JSMarshalerType.Nullable(JSMarshalerType.Int32))]);
-
-            Span<JSMarshalerArgument> arguments = stackalloc JSMarshalerArgument[2];
-            arguments[0].Initialize();
-            arguments[1].Initialize();
-            JSFunctionBinding.InvokeJS(s_getNullableMapper, arguments);
-            arguments[1].ToManaged(out Func<int?, int?>? mapper,
-                static (ref JSMarshalerArgument argument, int? item) => argument.ToJS(item),
-                static (ref JSMarshalerArgument argument, out int? item) => argument.ToManaged(out item));
-
-            Assert.Equal(expected, mapper!(value));
-        }
-
-        // JS calls a C# Func: the argument goes JS to C#, the result C# to JS
-        [Fact]
-        public void HandBoundFuncOfNullableToJS()
-        {
-            s_callNullableMapper ??= JSFunctionBinding.BindJSFunction("callNullableMapper", "JavaScriptTestHelper",
-                [JSMarshalerType.String, JSMarshalerType.Function(JSMarshalerType.Nullable(JSMarshalerType.Int32), JSMarshalerType.Nullable(JSMarshalerType.Int32))]);
-
-            Func<int?, int?> mapper = MapNullable;
-            Span<JSMarshalerArgument> arguments = stackalloc JSMarshalerArgument[3];
-            arguments[0].Initialize();
-            arguments[1].Initialize();
-            arguments[2].ToJS(mapper,
-                static (ref JSMarshalerArgument argument, out int? item) => argument.ToManaged(out item),
-                static (ref JSMarshalerArgument argument, int? item) => argument.ToJS(item));
-            JSFunctionBinding.InvokeJS(s_callNullableMapper, arguments);
-            arguments[1].ToManaged(out string? result);
-            Assert.Equal("[0,null,6]", result);
-        }
-
-        // C# calls a JS Action, which records what it got; JS must see null, not undefined or 0
-        [Theory]
-        [InlineData(null, "null")]
-        [InlineData(0, "number:0")]
-        [InlineData(5, "number:5")]
-        public void HandBoundActionOfNullableFromJS(int? value, string expected)
-        {
-            s_getNullableRecorder ??= JSFunctionBinding.BindJSFunction("getNullableRecorder", "JavaScriptTestHelper",
-                [JSMarshalerType.Action(JSMarshalerType.Nullable(JSMarshalerType.Int32))]);
-            s_describeLastNullable ??= JSFunctionBinding.BindJSFunction("describeLastNullable", "JavaScriptTestHelper",
-                [JSMarshalerType.String]);
-
-            Span<JSMarshalerArgument> arguments = stackalloc JSMarshalerArgument[2];
-            arguments[0].Initialize();
-            arguments[1].Initialize();
-            JSFunctionBinding.InvokeJS(s_getNullableRecorder, arguments);
-            arguments[1].ToManaged(out Action<int?>? recorder, static (ref JSMarshalerArgument argument, int? item) => argument.ToJS(item));
-
-            recorder!(value);
-
-            arguments[0].Initialize();
-            arguments[1].Initialize();
-            JSFunctionBinding.InvokeJS(s_describeLastNullable, arguments);
-            arguments[1].ToManaged(out string? description);
-            Assert.Equal(expected, description);
         }
 
         #endregion
@@ -872,6 +840,41 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             await Task.Delay(1);
             return value;
         }
+
+        #endregion
+
+        #region Nested types: nullable
+
+        [JSImport("resolveValue", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.Number>>]
+        internal static partial Task<int?> resolveValue_NullableInt32([JSMarshalAs<JSType.Number>] int? value);
+
+        [JSImport("resolveValue", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.BigInt>>]
+        internal static partial Task<long?> resolveValue_NullableBigInt64([JSMarshalAs<JSType.BigInt>] long? value);
+
+        [JSImport("invoke1", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.Number>>]
+        internal static partial Task<int?> invoke1_TaskOfNullableInt32([JSMarshalAs<JSType.Promise<JSType.Number>>] Task<int?> value, [JSMarshalAs<JSType.String>] string name);
+        [JSExport]
+        [return: JSMarshalAs<JSType.Promise<JSType.Number>>]
+        internal static async Task<int?> AwaitTaskOfNullableInt32([JSMarshalAs<JSType.Promise<JSType.Number>>] Task<int?> value) => await value;
+
+        [JSImport("getNullableMapper", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>]
+        internal static partial Func<int?, int?> getNullableMapper();
+
+        [JSImport("callNullableMapper", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.String>]
+        internal static partial string callNullableMapper([JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>] Func<int?, int?> callback);
+
+        [JSImport("getNullableRecorder", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Function<JSType.Number>>]
+        internal static partial Action<int?> getNullableRecorder();
+
+        [JSImport("describeLastNullable", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.String>]
+        internal static partial string describeLastNullable();
 
         #endregion
     }
