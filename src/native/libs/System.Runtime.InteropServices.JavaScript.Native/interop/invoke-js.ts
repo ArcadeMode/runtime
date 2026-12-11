@@ -38,14 +38,22 @@ export function invokeJSImportST(functionHandle: JSFnHandle, args: JSMarshalerAr
     args = fixupPointer(args, 0);
     const boundFn = jsImportWrapperByFnHandle[<any>functionHandle];
     dotnetAssert.fastCheck(boundFn, () => `Imported function handle expected ${functionHandle}`);
+    // TODO-MT: always false until threads are enabled, nothing sets ReceiverShouldFree yet
+    const receiverShouldFree = isReceiverShouldFree(args);
+    const mark = startMeasure();
     try {
         boundFn(args);
     } catch (ex) {
         // TODO-MT: once threads are enabled, an async import posted to another thread leaves the
         // caller awaiting the pre-created Task and it never reads this slot, so the failure has to be
-        // delivered through the Task instead. bindFn also frees args in its finally when ReceiverShouldFree
-        // is set, before this catch writes to them.
+        // delivered through the Task instead.
         marshalThrownToCs(<any>args, ex);
+    } finally {
+        // after the catch, which writes to args
+        if (receiverShouldFree) {
+            Module._free(args as any);
+        }
+        endMeasure(mark, MeasuredBlock.callCsFunction, (<any>boundFn)[importedJsFunctionSymbol].fqn);
     }
 }
 
@@ -147,33 +155,21 @@ function bindJsImport(signature: JSFunctionSignature): Function {
 
 function bind_fn_0V(closure: BindingClosureJS) {
     const fn = closure.fn;
-    const fqn = closure.fqn;
     (<any>closure) = null;
     return function boundFn_0V() {
-        const mark = startMeasure();
-        try {
-            // call user function
-            fn();
-        } finally {
-            endMeasure(mark, MeasuredBlock.callCsFunction, fqn);
-        }
+        // call user function
+        fn();
     };
 }
 
 function bind_fn_1V(closure: BindingClosureJS) {
     const fn = closure.fn;
     const marshaler1 = closure.argMarshalers[0]!;
-    const fqn = closure.fqn;
     (<any>closure) = null;
     return function boundFn_1V(args: JSMarshalerArguments) {
-        const mark = startMeasure();
-        try {
-            const arg1 = marshaler1(args);
-            // call user function
-            fn(arg1);
-        } finally {
-            endMeasure(mark, MeasuredBlock.callCsFunction, fqn);
-        }
+        const arg1 = marshaler1(args);
+        // call user function
+        fn(arg1);
     };
 }
 
@@ -181,18 +177,12 @@ function bind_fn_1R(closure: BindingClosureJS) {
     const fn = closure.fn;
     const marshaler1 = closure.argMarshalers[0]!;
     const resConverter = closure.resConverter!;
-    const fqn = closure.fqn;
     (<any>closure) = null;
     return function boundFn_1R(args: JSMarshalerArguments) {
-        const mark = startMeasure();
-        try {
-            const arg1 = marshaler1(args);
-            // call user function
-            const jsResult = fn(arg1);
-            resConverter(args, jsResult);
-        } finally {
-            endMeasure(mark, MeasuredBlock.callCsFunction, fqn);
-        }
+        const arg1 = marshaler1(args);
+        // call user function
+        const jsResult = fn(arg1);
+        resConverter(args, jsResult);
     };
 }
 
@@ -201,19 +191,13 @@ function bind_fn_2R(closure: BindingClosureJS) {
     const marshaler1 = closure.argMarshalers[0]!;
     const marshaler2 = closure.argMarshalers[1]!;
     const resConverter = closure.resConverter!;
-    const fqn = closure.fqn;
     (<any>closure) = null;
     return function boundFn_2R(args: JSMarshalerArguments) {
-        const mark = startMeasure();
-        try {
-            const arg1 = marshaler1(args);
-            const arg2 = marshaler2(args);
-            // call user function
-            const jsResult = fn(arg1, arg2);
-            resConverter(args, jsResult);
-        } finally {
-            endMeasure(mark, MeasuredBlock.callCsFunction, fqn);
-        }
+        const arg1 = marshaler1(args);
+        const arg2 = marshaler2(args);
+        // call user function
+        const jsResult = fn(arg1, arg2);
+        resConverter(args, jsResult);
     };
 }
 
@@ -224,40 +208,29 @@ function bindFn(closure: BindingClosureJS) {
     const argCleanup = closure.argCleanup;
     const hasCleanup = closure.hasCleanup;
     const fn = closure.fn;
-    const fqn = closure.fqn;
     (<any>closure) = null;
     return function boundFn(args: JSMarshalerArguments) {
-        // TODO-MT: always false until threads are enabled, nothing sets ReceiverShouldFree yet
-        const receiverShouldFree = isReceiverShouldFree(args);
-        const mark = startMeasure();
-        try {
-            const jsArgs = new Array(argsCount);
+        const jsArgs = new Array(argsCount);
+        for (let index = 0; index < argsCount; index++) {
+            const marshaler = argMarshalers[index]!;
+            const jsArg = marshaler(args);
+            jsArgs[index] = jsArg;
+        }
+
+        // call user function
+        const jsResult = fn(...jsArgs);
+
+        if (resConverter) {
+            resConverter(args, jsResult);
+        }
+
+        if (hasCleanup) {
             for (let index = 0; index < argsCount; index++) {
-                const marshaler = argMarshalers[index]!;
-                const jsArg = marshaler(args);
-                jsArgs[index] = jsArg;
-            }
-
-            // call user function
-            const jsResult = fn(...jsArgs);
-
-            if (resConverter) {
-                resConverter(args, jsResult);
-            }
-
-            if (hasCleanup) {
-                for (let index = 0; index < argsCount; index++) {
-                    const cleanup = argCleanup[index];
-                    if (cleanup) {
-                        cleanup(jsArgs[index]);
-                    }
+                const cleanup = argCleanup[index];
+                if (cleanup) {
+                    cleanup(jsArgs[index]);
                 }
             }
-        } finally {
-            if (receiverShouldFree) {
-                Module._free(args as any);
-            }
-            endMeasure(mark, MeasuredBlock.callCsFunction, fqn);
         }
     };
 }
