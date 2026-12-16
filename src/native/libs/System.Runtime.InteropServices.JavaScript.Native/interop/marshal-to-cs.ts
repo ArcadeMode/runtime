@@ -3,7 +3,7 @@
 
 import BuildConfiguration from "consts:configuration";
 
-import { dotnetBrowserUtilsExports, dotnetApi, dotnetAssert, dotnetLoaderExports, Module } from "./cross-module";
+import { dotnetBrowserUtilsExports, dotnetApi, dotnetAssert, Module } from "./cross-module";
 
 import type { BoundMarshalerToCs, JSMarshalerArgument, JSMarshalerArguments, JSMarshalerType, MarshalerToCs, MarshalerToJs, TypedArray } from "./types";
 import { JavaScriptMarshalerArgSize, MarshalerKind } from "./types";
@@ -326,15 +326,34 @@ export function marshalExceptionToCs(arg: JSMarshalerArgument, value: any): void
     }
 }
 
-// Marshals any value thrown (or rejected) by JS to the exception slot, wrapping a value that is not an Error in one; exits the runtime if String() cannot read it.
-export function marshalThrownToCs(arg: JSMarshalerArgument, thrown: any): void {
+// String() throws for an object without a prototype, with a toString that throws, or a Proxy with throwing traps
+function safeToString(value: any): string {
     try {
-        // the JSException keeps a proxy of the value: an Error works as one (it has a stack and comes back to JS as an Error), null, undefined, 0, false and "" do not
-        marshalExceptionToCs(arg, thrown instanceof Error ? thrown : new Error(String(thrown), { cause: thrown }));
-    } catch (ex) {
-        // String() throws for an object without a prototype or with a toString that throws: exit rather than unwind through the wasm frames
-        dotnetLoaderExports.exit(1, ex);
+        return String(value);
+    } catch {
+        try {
+            return Object.prototype.toString.call(value);
+        } catch {
+            return `${typeof value} failed to convert to string`;
+        }
     }
+}
+
+// the JSException keeps a proxy of the value: an Error works as one (it has a stack and comes back to JS as an Error), null, undefined, 0, false and "" do not
+function toError(thrown: any): Error {
+    try {
+        if (thrown instanceof Error) {
+            return thrown;
+        }
+    } catch {
+        // instanceof throws for a revoked Proxy or one with a throwing getPrototypeOf trap: wrap it like any other value
+    }
+    return new Error(safeToString(thrown), { cause: thrown });
+}
+
+// Marshals any value thrown (or rejected) by JS to the exception slot, wrapping a value that is not an Error in one. Wrapping never throws, whatever the value.
+export function marshalThrownToCs(arg: JSMarshalerArgument, thrown: any): void {
+    marshalExceptionToCs(arg, toError(thrown));
 }
 
 export function marshalJsObjectToCs(arg: JSMarshalerArgument, value: any): void {
