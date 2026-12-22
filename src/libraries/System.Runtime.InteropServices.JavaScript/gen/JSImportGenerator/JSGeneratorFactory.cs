@@ -72,11 +72,11 @@ namespace Microsoft.Interop.JavaScript
 
                 // array segment
                 case { TypeInfo: JSArraySegmentTypeInfo segment }:
-                    return Create(info, context, segment.KnownType, [segment.ElementTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return CreateView(info, context, MarshalerKind.ArraySegment, segment.ElementTypeInfo.KnownType, jsMarshalingInfo.JSType);
 
                 // span
                 case { TypeInfo: JSSpanTypeInfo span }:
-                    return Create(info, context, span.KnownType, [span.ElementTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return CreateView(info, context, MarshalerKind.Span, span.ElementTypeInfo.KnownType, jsMarshalingInfo.JSType);
 
                 // task
                 case { TypeInfo: JSTaskTypeInfo { ResultTypeInfo.KnownType: KnownManagedType.Void } task }:
@@ -109,6 +109,34 @@ namespace Microsoft.Interop.JavaScript
                 return underlying;
             }
             return underlying with { Kind = MarshalerKind.Nullable, SubKinds = [underlying.Kind] };
+        }
+
+        // Resolves a Span or an ArraySegment. Its annotation, MemoryView, has no argument, so the element type is checked and not resolved:
+        // only some element types have a view, and the view needs an annotation.
+        private static ResolvedGeneratorAndType CreateView(TypePositionInfo info, StubCodeContext context, MarshalerKind viewKind, KnownManagedType elementType, JSTypeFlags jsType)
+        {
+            MarshalerKind? elementKind = elementType switch
+            {
+                KnownManagedType.Byte => MarshalerKind.Byte,
+                KnownManagedType.Int32 => MarshalerKind.Int32,
+                KnownManagedType.Double => MarshalerKind.Double,
+                KnownManagedType.Single => MarshalerKind.Single,
+                _ => null,
+            };
+
+            if (jsType == JSTypeFlags.MemoryView)
+            {
+                if (elementKind is not MarshalerKind element)
+                {
+                    return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+                }
+                return new(ResolvedGenerator.Resolved(new PrimitiveJSGenerator(info, context, viewKind)), viewKind, [element]);
+            }
+            if (jsType == JSTypeFlags.Missing && elementKind is not null)
+            {
+                return Fail(info, context, SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName));
+            }
+            return FallThrough(info, context, jsType);
         }
 
         // Resolves an array with the rules for its element: the annotation Array<T> names the JS type of the element,
@@ -350,36 +378,6 @@ namespace Microsoft.Interop.JavaScript
                 (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Object], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
 
                 (KnownManagedType.Task, JSTypeFlags.Promise, _, [_]) => failWithReason(SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
-
-                // span view
-                (KnownManagedType.Span, JSTypeFlags.MemoryView, _, [_]) => failWithReason(null!),
-                (KnownManagedType.Span, JSTypeFlags.MemoryView, [KnownManagedType.Byte], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Span), MarshalerKind.Span, [MarshalerKind.Byte]),
-                (KnownManagedType.Span, JSTypeFlags.MemoryView, [KnownManagedType.Int32], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Span), MarshalerKind.Span, [MarshalerKind.Int32]),
-                (KnownManagedType.Span, JSTypeFlags.MemoryView, [KnownManagedType.Double], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Span), MarshalerKind.Span, [MarshalerKind.Double]),
-                (KnownManagedType.Span, JSTypeFlags.MemoryView, [KnownManagedType.Single], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Span), MarshalerKind.Span, [MarshalerKind.Single]),
-
-                (KnownManagedType.Span, JSTypeFlags.MemoryView, _, _) => failWithReason(SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
-
-                // span forced
-                (KnownManagedType.Span, JSTypeFlags.Missing, [KnownManagedType.Byte], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Span, JSTypeFlags.Missing, [KnownManagedType.Int32], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Span, JSTypeFlags.Missing, [KnownManagedType.Double], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Span, JSTypeFlags.Missing, [KnownManagedType.Single], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-
-                // segment view
-                (KnownManagedType.ArraySegment, JSTypeFlags.MemoryView, _, [_]) => failWithReason(null!),
-                (KnownManagedType.ArraySegment, JSTypeFlags.MemoryView, [KnownManagedType.Byte], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.ArraySegment), MarshalerKind.ArraySegment, [MarshalerKind.Byte]),
-                (KnownManagedType.ArraySegment, JSTypeFlags.MemoryView, [KnownManagedType.Int32], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.ArraySegment), MarshalerKind.ArraySegment, [MarshalerKind.Int32]),
-                (KnownManagedType.ArraySegment, JSTypeFlags.MemoryView, [KnownManagedType.Double], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.ArraySegment), MarshalerKind.ArraySegment, [MarshalerKind.Double]),
-                (KnownManagedType.ArraySegment, JSTypeFlags.MemoryView, [KnownManagedType.Single], _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.ArraySegment), MarshalerKind.ArraySegment, [MarshalerKind.Single]),
-
-                (KnownManagedType.ArraySegment, JSTypeFlags.MemoryView, _, _) => failWithReason(SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
-
-                // segment forced
-                (KnownManagedType.ArraySegment, JSTypeFlags.Missing, [KnownManagedType.Byte], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.ArraySegment, JSTypeFlags.Missing, [KnownManagedType.Int32], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.ArraySegment, JSTypeFlags.Missing, [KnownManagedType.Double], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.ArraySegment, JSTypeFlags.Missing, [KnownManagedType.Single], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
 
                 // function + action
                 (KnownManagedType.Function or KnownManagedType.Action, JSTypeFlags.Function, var argTypes, { } argJSTypes) when argTypes.Length != argJSTypes.Length
