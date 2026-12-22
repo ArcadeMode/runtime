@@ -54,7 +54,11 @@ namespace Microsoft.Interop.JavaScript
                 case { TypeInfo: JSInvalidTypeInfo }:
                     return new(ResolvedGenerator.NotSupported(info, context, new(info)), MarshalerKind.None);
 
-                // task of an array or a delegate, or a delegate with a task argument or result
+                // action + function
+                case { TypeInfo: JSFunctionTypeInfo function }:
+                    return CreateFunction(info, context, function, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
+
+                // task of an array or a delegate
                 case { TypeInfo: JSTypeInfo nested } when IsNested(nested):
                     return CreateNested(info, context, nested, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
 
@@ -81,10 +85,6 @@ namespace Microsoft.Interop.JavaScript
                 // task
                 case { TypeInfo: JSTaskTypeInfo task }:
                     return CreateTask(info, context, task, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
-
-                // action + function
-                case { TypeInfo: JSFunctionTypeInfo function }:
-                    return Create(info, context, function.KnownType, function.ArgsTypeInfo.Select(a => a.KnownType).ToArray(), jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
 
                 default:
                     return new(ResolvedGenerator.NotSupported(info, context, new(info)), MarshalerKind.None);
@@ -174,6 +174,48 @@ namespace Microsoft.Interop.JavaScript
             return new(ResolvedGenerator.Resolved(new TaskJSGenerator(info, context, result.Kind)), MarshalerKind.Task, [result.Kind]);
         }
 
+        // Resolves a delegate with the rules for each of its arguments: the annotation Function<T...> names the JS type of each, and an argument needs one where it would on its own.
+        // A delegate with an argument that nests, a Task, needs the annotation at every level and fails with the reason of its argument.
+        // A delegate whose arguments are all simple types has always bound an argument that its annotation does not fit as None, without a reason.
+        private static ResolvedGeneratorAndType CreateFunction(TypePositionInfo info, StubCodeContext context, JSFunctionTypeInfo function, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
+        {
+            bool nested = IsNested(function);
+            if (jsType == JSTypeFlags.Missing)
+            {
+                return Fail(info, context, SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName));
+            }
+            if (jsType != JSTypeFlags.Function)
+            {
+                return nested ? Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)) : FallThrough(info, context, jsType);
+            }
+            if (jsTypeArguments.Length != function.ArgsTypeInfo.Length)
+            {
+                return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+            }
+            if (function.ArgsTypeInfo.Length > (function.IsAction ? 3 : 4))
+            {
+                return Fail(info, context, SR.FuncTooManyArgs);
+            }
+
+            var arguments = new JSBindingType[function.ArgsTypeInfo.Length];
+            for (int i = 0; i < arguments.Length; i++)
+            {
+                ResolvedGeneratorAndType argument = nested
+                    ? CreateChild(info, context, function.ArgsTypeInfo[i], jsTypeArguments[i])
+                    : Create(info, context, function.ArgsTypeInfo[i].KnownType, [], jsTypeArguments[i].Type, new(ImmutableArray<JSTypeFlags>.Empty));
+                if (nested && !argument.Generator.IsResolvedWithoutErrors)
+                {
+                    return argument;
+                }
+                arguments[i] = argument.GetBindingType();
+            }
+            MarshalerKind kind = function.IsAction ? MarshalerKind.Action : MarshalerKind.Function;
+            return new(
+                ResolvedGenerator.Resolved(new FuncJSGenerator(info, context, function.IsAction, Array.ConvertAll(arguments, static argument => argument.Kind), arguments)),
+                kind,
+                Binding: new JSBindingType(kind, arguments));
+        }
+
         // Resolves an array with the rules for its element: the annotation Array<T> names the JS type of the element,
         // and the element needs one where it would on its own. Only some element types have an array.
         private static ResolvedGeneratorAndType CreateArray(TypePositionInfo info, StubCodeContext context, KnownManagedType elementType, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
@@ -237,28 +279,6 @@ namespace Microsoft.Interop.JavaScript
                         MarshalerKind.Task,
                         Binding: new JSBindingType(MarshalerKind.Task, [resultBinding]));
                 }
-                case JSFunctionTypeInfo function when jsType == JSTypeFlags.Function && jsTypeArguments.Length == function.ArgsTypeInfo.Length:
-                {
-                    if (function.ArgsTypeInfo.Length > (function.IsAction ? 3 : 4))
-                    {
-                        return Fail(info, context, SR.FuncTooManyArgs);
-                    }
-                    var arguments = new JSBindingType[function.ArgsTypeInfo.Length];
-                    for (int i = 0; i < arguments.Length; i++)
-                    {
-                        ResolvedGeneratorAndType argument = CreateChild(info, context, function.ArgsTypeInfo[i], jsTypeArguments[i]);
-                        if (argument.Binding is not JSBindingType argumentBinding)
-                        {
-                            return argument;
-                        }
-                        arguments[i] = argumentBinding;
-                    }
-                    MarshalerKind kind = function.IsAction ? MarshalerKind.Action : MarshalerKind.Function;
-                    return new(
-                        ResolvedGenerator.Resolved(new FuncJSGenerator(info, context, function.IsAction, Array.ConvertAll(arguments, static argument => argument.Kind), arguments)),
-                        kind,
-                        Binding: new JSBindingType(kind, arguments));
-                }
                 default:
                     return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
             }
@@ -268,27 +288,14 @@ namespace Microsoft.Interop.JavaScript
         // Only its binding type is kept: the generator of the parent writes the marshalling code for its children.
         private static ResolvedGeneratorAndType CreateChild(TypePositionInfo info, StubCodeContext context, JSTypeInfo typeInfo, JSTypeArgument jsTypeArgument)
         {
-            if (IsNested(typeInfo))
+            ResolvedGeneratorAndType child = typeInfo switch
             {
-                return CreateNested(info, context, typeInfo, jsTypeArgument.Type, jsTypeArgument.Arguments.Array);
-            }
-
-            ResolvedGeneratorAndType child;
-            if (typeInfo is JSArrayTypeInfo array)
-            {
-                child = CreateArray(info, context, array.ElementTypeInfo.KnownType, jsTypeArgument.Type, jsTypeArgument.Arguments.Array);
-            }
-            else
-            {
-                KnownManagedType[] argumentTypes = typeInfo switch
-                {
-                    JSFunctionTypeInfo function => function.ArgsTypeInfo.Select(static argument => argument.KnownType).ToArray(),
-                    _ => [],
-                };
-                child = typeInfo is JSTaskTypeInfo task
-                    ? CreateTask(info, context, task, jsTypeArgument.Type, jsTypeArgument.Arguments.Array)
-                    : Create(info, context, typeInfo.KnownType, argumentTypes, jsTypeArgument.Type, jsTypeArgument.ArgumentTypes);
-            }
+                JSFunctionTypeInfo function => CreateFunction(info, context, function, jsTypeArgument.Type, jsTypeArgument.Arguments.Array),
+                JSTaskTypeInfo task when IsNested(task) => CreateNested(info, context, task, jsTypeArgument.Type, jsTypeArgument.Arguments.Array),
+                JSTaskTypeInfo task => CreateTask(info, context, task, jsTypeArgument.Type, jsTypeArgument.Arguments.Array),
+                JSArrayTypeInfo array => CreateArray(info, context, array.ElementTypeInfo.KnownType, jsTypeArgument.Type, jsTypeArgument.Arguments.Array),
+                _ => Create(info, context, typeInfo.KnownType, [], jsTypeArgument.Type, jsTypeArgument.ArgumentTypes),
+            };
             if (!child.Generator.IsResolvedWithoutErrors)
             {
                 return child;
@@ -373,18 +380,6 @@ namespace Microsoft.Interop.JavaScript
                 (KnownManagedType.DateTimeOffset, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
                 (KnownManagedType.Object, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
 
-                // function + action
-                (KnownManagedType.Function or KnownManagedType.Action, JSTypeFlags.Function, var argTypes, { } argJSTypes) when argTypes.Length != argJSTypes.Length
-                    => failWithReason(SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
-
-                (KnownManagedType.Function or KnownManagedType.Action, JSTypeFlags.Function or JSTypeFlags.Missing, var argTypes, _) when FindFirstInvalidArgType(argTypes) is KnownManagedType invalidArgType
-                    => failWithReason(SR.Format(SR.FuncArgumentNotSupported, invalidArgType)),
-
-                (KnownManagedType.Function or KnownManagedType.Action, JSTypeFlags.Function, var argTypes, { } argJSTypes) => ResolveCallback(marshaledType, argTypes, argJSTypes),
-
-                // function + action forced
-                (KnownManagedType.Function or KnownManagedType.Action, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-
                 // void only JSType on non-void
                 (not KnownManagedType.Void, JSTypeFlags.Discard, _, _) => failWithReason(SR.DiscardOnlyVoid),
                 (not KnownManagedType.Void, JSTypeFlags.DiscardNoWait, _, _) => failWithReason(SR.DiscardNoWaitOnlyVoid),
@@ -392,45 +387,6 @@ namespace Microsoft.Interop.JavaScript
 
                 _ => failWithReason(SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
             };
-
-            KnownManagedType? FindFirstInvalidArgType(KnownManagedType[] argumentTypes)
-            {
-                foreach (KnownManagedType type in argumentTypes)
-                {
-                    if (type is KnownManagedType.Array
-                        or KnownManagedType.Span
-                        or KnownManagedType.ArraySegment
-                        or KnownManagedType.Task
-                        or KnownManagedType.Function
-                        or KnownManagedType.Action
-                        or KnownManagedType.Unknown
-                        )
-                    {
-                        return type;
-                    }
-                }
-                return null;
-            }
-
-            ResolvedGeneratorAndType ResolveCallback(KnownManagedType managedType, KnownManagedType[] argTypes, SequenceEqualImmutableArray<JSTypeFlags> argJSTypes)
-            {
-                var argsMarshalers = new List<MarshalerKind>();
-                for (int i = 0; i < argTypes.Length; i++)
-                {
-                    var gen = Create(info, context, argTypes[i], Array.Empty<KnownManagedType>(), argJSTypes[i], new(ImmutableArray<JSTypeFlags>.Empty));
-                    argsMarshalers.Add(gen.Kind);
-                }
-                var maxArgs = managedType == KnownManagedType.Action ? 3 : 4;
-                MarshalerKind[] argsMarshallerKinds = [.. argsMarshalers];
-                if (argsMarshallerKinds.Length > maxArgs)
-                {
-                    return failWithReason(SR.FuncTooManyArgs);
-                }
-                return resolved(
-                    new FuncJSGenerator(info, context, managedType == KnownManagedType.Action, argsMarshallerKinds),
-                    managedType == KnownManagedType.Action ? MarshalerKind.Action : MarshalerKind.Function,
-                    argsMarshallerKinds);
-            }
 
             ResolvedGeneratorAndType failWithReason(string failReason)
             {
