@@ -85,7 +85,7 @@ namespace Microsoft.Interop.JavaScript
             return child;
         }
 
-        // A Task of an array or a delegate, or a delegate with a Task argument: the annotation has to name the JS type at every level.
+        // A Task of an array, a delegate or a nullable, or a delegate with a Task or nullable argument: the annotation has to name the JS type at every level.
         private static bool IsNested(JSTypeInfo typeInfo) => typeInfo switch
         {
             JSTaskTypeInfo { ResultTypeInfo: not JSSimpleTypeInfo } => true,
