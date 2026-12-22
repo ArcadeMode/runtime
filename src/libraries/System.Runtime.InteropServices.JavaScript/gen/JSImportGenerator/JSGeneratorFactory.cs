@@ -79,10 +79,8 @@ namespace Microsoft.Interop.JavaScript
                     return CreateView(info, context, MarshalerKind.Span, span.ElementTypeInfo.KnownType, jsMarshalingInfo.JSType);
 
                 // task
-                case { TypeInfo: JSTaskTypeInfo { ResultTypeInfo.KnownType: KnownManagedType.Void } task }:
-                    return Create(info, context, task.KnownType, [], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
                 case { TypeInfo: JSTaskTypeInfo task }:
-                    return Create(info, context, task.KnownType, [task.ResultTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return CreateTask(info, context, task, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
 
                 // action + function
                 case { TypeInfo: JSFunctionTypeInfo function }:
@@ -137,6 +135,43 @@ namespace Microsoft.Interop.JavaScript
                 return Fail(info, context, SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName));
             }
             return FallThrough(info, context, jsType);
+        }
+
+        // Resolves a Task whose result is a simple type, or void, with the rules for the result: the annotation Promise<T> names the JS type of the result,
+        // and the result needs one where it would on its own. A Task without a result takes Promise<Void>, or no annotation.
+        private static ResolvedGeneratorAndType CreateTask(TypePositionInfo info, StubCodeContext context, JSTaskTypeInfo task, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
+        {
+            JSTypeFlags resultJsType;
+            if (jsType == JSTypeFlags.Missing)
+            {
+                resultJsType = JSTypeFlags.Missing;
+            }
+            else if (jsType == JSTypeFlags.Promise && jsTypeArguments.Length == 1)
+            {
+                resultJsType = jsTypeArguments[0].Type;
+            }
+            else
+            {
+                return FallThrough(info, context, jsType);
+            }
+
+            KnownManagedType resultType = task.ResultTypeInfo.KnownType;
+            if (resultType == KnownManagedType.Void)
+            {
+                if (resultJsType is not (JSTypeFlags.Void or JSTypeFlags.Missing))
+                {
+                    return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+                }
+                return new(ResolvedGenerator.Resolved(new TaskJSGenerator(info, context, MarshalerKind.Void)), MarshalerKind.Task, []);
+            }
+
+            ResolvedGeneratorAndType result = Create(info, context, resultType, [], resultJsType, new(ImmutableArray<JSTypeFlags>.Empty));
+            if (!result.Generator.IsResolvedWithoutErrors)
+            {
+                // an annotation that does not fit the result is unsupported; the result on its own can ask for one
+                return resultJsType == JSTypeFlags.Missing ? result : Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+            }
+            return new(ResolvedGenerator.Resolved(new TaskJSGenerator(info, context, result.Kind)), MarshalerKind.Task, [result.Kind]);
         }
 
         // Resolves an array with the rules for its element: the annotation Array<T> names the JS type of the element,
@@ -247,12 +282,12 @@ namespace Microsoft.Interop.JavaScript
             {
                 KnownManagedType[] argumentTypes = typeInfo switch
                 {
-                    JSTaskTypeInfo { ResultTypeInfo.KnownType: KnownManagedType.Void } => [],
-                    JSTaskTypeInfo task => [task.ResultTypeInfo.KnownType],
                     JSFunctionTypeInfo function => function.ArgsTypeInfo.Select(static argument => argument.KnownType).ToArray(),
                     _ => [],
                 };
-                child = Create(info, context, typeInfo.KnownType, argumentTypes, jsTypeArgument.Type, jsTypeArgument.ArgumentTypes);
+                child = typeInfo is JSTaskTypeInfo task
+                    ? CreateTask(info, context, task, jsTypeArgument.Type, jsTypeArgument.Arguments.Array)
+                    : Create(info, context, typeInfo.KnownType, argumentTypes, jsTypeArgument.Type, jsTypeArgument.ArgumentTypes);
             }
             if (!child.Generator.IsResolvedWithoutErrors)
             {
@@ -337,47 +372,6 @@ namespace Microsoft.Interop.JavaScript
                 (KnownManagedType.DateTime, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
                 (KnownManagedType.DateTimeOffset, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
                 (KnownManagedType.Object, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-
-                // task
-                (KnownManagedType.Task, JSTypeFlags.Promise, [], [JSTypeFlags.Void]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Void), MarshalerKind.Task, []),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Boolean], [JSTypeFlags.Boolean]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Boolean), MarshalerKind.Task, [MarshalerKind.Boolean]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Byte], [JSTypeFlags.Number]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Byte), MarshalerKind.Task, [MarshalerKind.Byte]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Char], [JSTypeFlags.String]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Char), MarshalerKind.Task, [MarshalerKind.Char]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Int16], [JSTypeFlags.Number]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Int16), MarshalerKind.Task, [MarshalerKind.Int16]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Int32], [JSTypeFlags.Number]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Int32), MarshalerKind.Task, [MarshalerKind.Int32]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Int64], [JSTypeFlags.Number]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Int52), MarshalerKind.Task, [MarshalerKind.Int52]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Int64], [JSTypeFlags.BigInt]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.BigInt64), MarshalerKind.Task, [MarshalerKind.BigInt64]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Single], [JSTypeFlags.Number]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Single), MarshalerKind.Task, [MarshalerKind.Single]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Double], [JSTypeFlags.Number]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Double), MarshalerKind.Task, [MarshalerKind.Double]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.IntPtr], [JSTypeFlags.Number]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.IntPtr), MarshalerKind.Task, [MarshalerKind.IntPtr]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.DateTime], [JSTypeFlags.Date]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.DateTime), MarshalerKind.Task, [MarshalerKind.DateTime]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.DateTimeOffset], [JSTypeFlags.Date]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.DateTimeOffset), MarshalerKind.Task, [MarshalerKind.DateTimeOffset]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Exception], [JSTypeFlags.Error]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Exception), MarshalerKind.Task, [MarshalerKind.Exception]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.JSObject], [JSTypeFlags.Object]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.JSObject), MarshalerKind.Task, [MarshalerKind.JSObject]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.String], [JSTypeFlags.String]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.String), MarshalerKind.Task, [MarshalerKind.String]),
-                (KnownManagedType.Task, JSTypeFlags.Promise, [KnownManagedType.Object], [JSTypeFlags.Any]) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Object), MarshalerKind.Task, [MarshalerKind.Object]),
-
-                // task missing
-                (KnownManagedType.Task, JSTypeFlags.Missing, [], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Void), MarshalerKind.Task, []),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Boolean], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Boolean), MarshalerKind.Task, [MarshalerKind.Boolean]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Byte], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Byte), MarshalerKind.Task, [MarshalerKind.Byte]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Char], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Char), MarshalerKind.Task, [MarshalerKind.Char]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Int16], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Int16), MarshalerKind.Task, [MarshalerKind.Int16]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Int32], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Int32), MarshalerKind.Task, [MarshalerKind.Int32]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Single], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Single), MarshalerKind.Task, [MarshalerKind.Single]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Double], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Double), MarshalerKind.Task, [MarshalerKind.Double]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.IntPtr], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.IntPtr), MarshalerKind.Task, [MarshalerKind.IntPtr]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Exception], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.Exception), MarshalerKind.Task, [MarshalerKind.Exception]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.JSObject], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.JSObject), MarshalerKind.Task, [MarshalerKind.JSObject]),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.String], _) => resolved(new TaskJSGenerator(info, context, MarshalerKind.String), MarshalerKind.Task, [MarshalerKind.String]),
-
-                // task forced
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Int64], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.DateTime], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.DateTimeOffset], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Task, JSTypeFlags.Missing, [KnownManagedType.Object], _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-
-                (KnownManagedType.Task, JSTypeFlags.Promise, _, [_]) => failWithReason(SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
 
                 // function + action
                 (KnownManagedType.Function or KnownManagedType.Action, JSTypeFlags.Function, var argTypes, { } argJSTypes) when argTypes.Length != argJSTypes.Length
