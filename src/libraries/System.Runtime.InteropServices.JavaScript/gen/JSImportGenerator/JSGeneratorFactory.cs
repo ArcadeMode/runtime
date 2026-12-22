@@ -3,12 +3,9 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices.JavaScript;
-using Microsoft.CodeAnalysis;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Data;
 
 namespace Microsoft.Interop.JavaScript
 {
@@ -32,64 +29,69 @@ namespace Microsoft.Interop.JavaScript
                 return ResolvedGenerator.Resolved(new ImplicitArgumentGenerator(info, context));
             }
 
-            return Create(info, info.MarshallingAttributeInfo as JSMarshallingInfo, context).Generator;
+            return Resolve(info, info.MarshallingAttributeInfo as JSMarshallingInfo, context).Generator;
         }
 
         public static JSBindingType GetMarshallerTypeForBinding(TypePositionInfo info, StubCodeContext context)
         {
-            return Create(info, info.MarshallingAttributeInfo as JSMarshallingInfo, context).GetBindingType();
+            return Resolve(info, info.MarshallingAttributeInfo as JSMarshallingInfo, context).Binding;
         }
 
-        // Binding is set for a nested type; for the others, Kind and SubKinds make a binding type that is one level deep.
-        private record struct ResolvedGeneratorAndType(ResolvedGenerator Generator, MarshalerKind Kind, IEnumerable<MarshalerKind>? SubKinds = null, JSBindingType? Binding = null)
+        // The generator that marshals a type, and the binding type that describes the type in the signature:
+        // its kind and, for a nullable, an array, a view, a Task or a delegate, the binding types of its element, result or arguments.
+        private readonly record struct ResolvedGeneratorAndType(ResolvedGenerator Generator, JSBindingType Binding)
         {
-            public readonly JSBindingType GetBindingType() => Binding ?? new JSBindingType(Kind, SubKinds?.Select(static subKind => new JSBindingType(subKind)).ToArray());
+            public bool IsResolved => Generator.IsResolvedWithoutErrors;
         }
 
-        private static ResolvedGeneratorAndType Create(TypePositionInfo info, JSMarshallingInfo jsMarshalingInfo, StubCodeContext context)
+        // Resolves the type of a parameter or a return value. A type that the generator cannot describe is reported without a reason.
+        private static ResolvedGeneratorAndType Resolve(TypePositionInfo info, JSMarshallingInfo? jsMarshalingInfo, StubCodeContext context)
         {
-            switch (jsMarshalingInfo)
+            if (jsMarshalingInfo is null or { TypeInfo: JSInvalidTypeInfo })
             {
-                // invalid
-                case { TypeInfo: JSInvalidTypeInfo }:
-                    return new(ResolvedGenerator.NotSupported(info, context, new(info)), MarshalerKind.None);
-
-                // action + function
-                case { TypeInfo: JSFunctionTypeInfo function }:
-                    return CreateFunction(info, context, function, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
-
-                // task of an array or a delegate
-                case { TypeInfo: JSTypeInfo nested } when IsNested(nested):
-                    return CreateNested(info, context, nested, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
-
-                // primitive
-                case { TypeInfo: JSSimpleTypeInfo simple }:
-                    return Create(info, context, simple.KnownType, [], jsMarshalingInfo.JSType, new(ImmutableArray<JSTypeFlags>.Empty));
-
-                // nullable
-                case { TypeInfo: JSNullableTypeInfo nullable }:
-                    return CreateNullable(info, context, nullable, jsMarshalingInfo.JSType);
-
-                // array
-                case { TypeInfo: JSArrayTypeInfo array }:
-                    return CreateArray(info, context, array.ElementTypeInfo.KnownType, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
-
-                // array segment
-                case { TypeInfo: JSArraySegmentTypeInfo segment }:
-                    return CreateView(info, context, MarshalerKind.ArraySegment, segment.ElementTypeInfo.KnownType, jsMarshalingInfo.JSType);
-
-                // span
-                case { TypeInfo: JSSpanTypeInfo span }:
-                    return CreateView(info, context, MarshalerKind.Span, span.ElementTypeInfo.KnownType, jsMarshalingInfo.JSType);
-
-                // task
-                case { TypeInfo: JSTaskTypeInfo task }:
-                    return CreateTask(info, context, task, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
-
-                default:
-                    return new(ResolvedGenerator.NotSupported(info, context, new(info)), MarshalerKind.None);
+                return Fail(info, context, null);
             }
+
+            var annotation = new JSTypeArgument(jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments ?? new(ImmutableArray<JSTypeArgument>.Empty));
+            return Resolve(info, context, jsMarshalingInfo.TypeInfo, annotation);
         }
+
+        // Resolves a type with its annotation, which is a tree: the JS type, and the annotations of the element, the result or the arguments.
+        // A type with children resolves each of them the same way, and checks the result.
+        private static ResolvedGeneratorAndType Resolve(TypePositionInfo info, StubCodeContext context, JSTypeInfo typeInfo, JSTypeArgument annotation)
+        {
+            return typeInfo switch
+            {
+                JSSimpleTypeInfo simple => ResolveLeaf(info, context, simple.KnownType, annotation.Type),
+                JSNullableTypeInfo nullable => CreateNullable(info, context, nullable, annotation.Type),
+                JSArrayTypeInfo array => CreateArray(info, context, array.ElementTypeInfo.KnownType, annotation),
+                JSArraySegmentTypeInfo segment => CreateView(info, context, MarshalerKind.ArraySegment, segment.ElementTypeInfo.KnownType, annotation.Type),
+                JSSpanTypeInfo span => CreateView(info, context, MarshalerKind.Span, span.ElementTypeInfo.KnownType, annotation.Type),
+                JSTaskTypeInfo task => CreateTask(info, context, task, annotation),
+                JSFunctionTypeInfo function => CreateFunction(info, context, function, annotation),
+                _ => Fail(info, context, null),
+            };
+        }
+
+        // Resolves the result of a Task or an argument of a delegate that nests. A child that is a delegate with simple arguments has bound an argument
+        // that its annotation does not fit as None; a child is unsupported then.
+        private static ResolvedGeneratorAndType ResolveChild(TypePositionInfo info, StubCodeContext context, JSTypeInfo typeInfo, JSTypeArgument annotation)
+        {
+            ResolvedGeneratorAndType child = Resolve(info, context, typeInfo, annotation);
+            if (child.IsResolved && (child.Binding.Kind == MarshalerKind.None || child.Binding.Arguments?.Any(static argument => argument.Kind == MarshalerKind.None) == true))
+            {
+                return Unsupported(info, context);
+            }
+            return child;
+        }
+
+        // A Task of an array or a delegate, or a delegate with a Task argument: the annotation has to name the JS type at every level.
+        private static bool IsNested(JSTypeInfo typeInfo) => typeInfo switch
+        {
+            JSTaskTypeInfo { ResultTypeInfo: not JSSimpleTypeInfo } => true,
+            JSFunctionTypeInfo function => function.ArgsTypeInfo.Any(static argument => argument is not JSSimpleTypeInfo),
+            _ => false,
+        };
 
         // Resolves a Nullable<T> with the rules for T: the annotation names the JS type of T, and T needs one where it would on its own.
         // The generator for T writes the code: the ToJS and ToManaged overloads for T? have the same names as those for T.
@@ -98,15 +100,47 @@ namespace Microsoft.Interop.JavaScript
             // the rules for T would say that Discard is only for void; a nullable has always been unsupported with it
             if (jsType is JSTypeFlags.Discard or JSTypeFlags.DiscardNoWait)
             {
-                return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+                return Unsupported(info, context);
             }
 
-            ResolvedGeneratorAndType underlying = Create(info, context, nullable.ResultTypeInfo.KnownType, [], jsType, new(ImmutableArray<JSTypeFlags>.Empty));
-            if (!underlying.Generator.IsResolvedWithoutErrors)
+            ResolvedGeneratorAndType underlying = ResolveLeaf(info, context, nullable.ResultTypeInfo.KnownType, jsType);
+            if (!underlying.IsResolved)
             {
                 return underlying;
             }
-            return underlying with { Kind = MarshalerKind.Nullable, SubKinds = [underlying.Kind] };
+            return new(underlying.Generator, new JSBindingType(MarshalerKind.Nullable, [underlying.Binding]));
+        }
+
+        // Resolves an array with the rules for its element: the annotation Array<T> names the JS type of the element,
+        // and the element needs one where it would on its own. Only some element types have an array.
+        private static ResolvedGeneratorAndType CreateArray(TypePositionInfo info, StubCodeContext context, KnownManagedType elementType, JSTypeArgument annotation)
+        {
+            JSTypeFlags elementJsType;
+            if (annotation.Type == JSTypeFlags.Missing)
+            {
+                elementJsType = JSTypeFlags.Missing;
+            }
+            else if (annotation.Type == JSTypeFlags.Array && annotation.Arguments.Length == 1)
+            {
+                elementJsType = annotation.Arguments[0].Type;
+            }
+            else
+            {
+                return FallThrough(info, context, annotation.Type);
+            }
+
+            if (elementType is not (KnownManagedType.Byte or KnownManagedType.String or KnownManagedType.Double or KnownManagedType.Single or KnownManagedType.Int32 or KnownManagedType.JSObject or KnownManagedType.Object))
+            {
+                return Unsupported(info, context);
+            }
+
+            ResolvedGeneratorAndType element = ResolveLeaf(info, context, elementType, elementJsType);
+            if (!element.IsResolved)
+            {
+                // an annotation that does not fit the element is unsupported; the element on its own can ask for one
+                return elementJsType == JSTypeFlags.Missing ? element : Unsupported(info, context);
+            }
+            return Resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Array), new JSBindingType(MarshalerKind.Array, [element.Binding]));
         }
 
         // Resolves a Span or an ArraySegment. Its annotation, MemoryView, has no argument, so the element type is checked and not resolved:
@@ -126,71 +160,76 @@ namespace Microsoft.Interop.JavaScript
             {
                 if (elementKind is not MarshalerKind element)
                 {
-                    return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+                    return Unsupported(info, context);
                 }
-                return new(ResolvedGenerator.Resolved(new PrimitiveJSGenerator(info, context, viewKind)), viewKind, [element]);
+                return Resolved(new PrimitiveJSGenerator(info, context, viewKind), new JSBindingType(viewKind, [new JSBindingType(element)]));
             }
             if (jsType == JSTypeFlags.Missing && elementKind is not null)
             {
-                return Fail(info, context, SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName));
+                return NeedsAnnotation(info, context);
             }
             return FallThrough(info, context, jsType);
         }
 
-        // Resolves a Task whose result is a simple type, or void, with the rules for the result: the annotation Promise<T> names the JS type of the result,
-        // and the result needs one where it would on its own. A Task without a result takes Promise<Void>, or no annotation.
-        private static ResolvedGeneratorAndType CreateTask(TypePositionInfo info, StubCodeContext context, JSTaskTypeInfo task, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
+        // Resolves a Task with the rules for its result: the annotation Promise<T> names the JS type of the result, and the result needs one where it would on its own.
+        // A Task without a result takes Promise<Void>, or no annotation.
+        // A Task whose result nests, an array or a delegate, needs the annotation at every level and fails with the reason of its result.
+        private static ResolvedGeneratorAndType CreateTask(TypePositionInfo info, StubCodeContext context, JSTaskTypeInfo task, JSTypeArgument annotation)
         {
-            JSTypeFlags resultJsType;
-            if (jsType == JSTypeFlags.Missing)
+            bool nested = IsNested(task);
+            JSTypeArgument resultAnnotation;
+            if (annotation.Type == JSTypeFlags.Promise && annotation.Arguments.Length == 1)
             {
-                resultJsType = JSTypeFlags.Missing;
+                resultAnnotation = annotation.Arguments[0];
             }
-            else if (jsType == JSTypeFlags.Promise && jsTypeArguments.Length == 1)
+            else if (annotation.Type == JSTypeFlags.Missing)
             {
-                resultJsType = jsTypeArguments[0].Type;
+                if (nested)
+                {
+                    return NeedsAnnotation(info, context);
+                }
+                resultAnnotation = new JSTypeArgument(JSTypeFlags.Missing, new(ImmutableArray<JSTypeArgument>.Empty));
             }
             else
             {
-                return FallThrough(info, context, jsType);
+                return nested ? Unsupported(info, context) : FallThrough(info, context, annotation.Type);
             }
 
-            KnownManagedType resultType = task.ResultTypeInfo.KnownType;
-            if (resultType == KnownManagedType.Void)
+            if (task.ResultTypeInfo.KnownType == KnownManagedType.Void)
             {
-                if (resultJsType is not (JSTypeFlags.Void or JSTypeFlags.Missing))
+                if (resultAnnotation.Type is not (JSTypeFlags.Void or JSTypeFlags.Missing))
                 {
-                    return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+                    return Unsupported(info, context);
                 }
-                return new(ResolvedGenerator.Resolved(new TaskJSGenerator(info, context, MarshalerKind.Void)), MarshalerKind.Task, []);
+                return Resolved(new TaskJSGenerator(info, context, new JSBindingType(MarshalerKind.Void)), new JSBindingType(MarshalerKind.Task, []));
             }
 
-            ResolvedGeneratorAndType result = Create(info, context, resultType, [], resultJsType, new(ImmutableArray<JSTypeFlags>.Empty));
-            if (!result.Generator.IsResolvedWithoutErrors)
+            ResolvedGeneratorAndType result = ResolveChild(info, context, task.ResultTypeInfo, resultAnnotation);
+            if (!result.IsResolved)
             {
-                // an annotation that does not fit the result is unsupported; the result on its own can ask for one
-                return resultJsType == JSTypeFlags.Missing ? result : Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+                // an annotation that does not fit a simple result is unsupported; the result on its own can ask for one
+                return nested || resultAnnotation.Type == JSTypeFlags.Missing ? result : Unsupported(info, context);
             }
-            return new(ResolvedGenerator.Resolved(new TaskJSGenerator(info, context, result.Kind)), MarshalerKind.Task, [result.Kind]);
+            return Resolved(new TaskJSGenerator(info, context, result.Binding), new JSBindingType(MarshalerKind.Task, [result.Binding]));
         }
 
         // Resolves a delegate with the rules for each of its arguments: the annotation Function<T...> names the JS type of each, and an argument needs one where it would on its own.
         // A delegate with an argument that nests, a Task, needs the annotation at every level and fails with the reason of its argument.
         // A delegate whose arguments are all simple types has always bound an argument that its annotation does not fit as None, without a reason.
-        private static ResolvedGeneratorAndType CreateFunction(TypePositionInfo info, StubCodeContext context, JSFunctionTypeInfo function, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
+        private static ResolvedGeneratorAndType CreateFunction(TypePositionInfo info, StubCodeContext context, JSFunctionTypeInfo function, JSTypeArgument annotation)
         {
             bool nested = IsNested(function);
-            if (jsType == JSTypeFlags.Missing)
+            if (annotation.Type == JSTypeFlags.Missing)
             {
-                return Fail(info, context, SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName));
+                return NeedsAnnotation(info, context);
             }
-            if (jsType != JSTypeFlags.Function)
+            if (annotation.Type != JSTypeFlags.Function)
             {
-                return nested ? Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)) : FallThrough(info, context, jsType);
+                return nested ? Unsupported(info, context) : FallThrough(info, context, annotation.Type);
             }
-            if (jsTypeArguments.Length != function.ArgsTypeInfo.Length)
+            if (annotation.Arguments.Length != function.ArgsTypeInfo.Length)
             {
-                return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+                return Unsupported(info, context);
             }
             if (function.ArgsTypeInfo.Length > (function.IsAction ? 3 : 4))
             {
@@ -201,207 +240,101 @@ namespace Microsoft.Interop.JavaScript
             for (int i = 0; i < arguments.Length; i++)
             {
                 ResolvedGeneratorAndType argument = nested
-                    ? CreateChild(info, context, function.ArgsTypeInfo[i], jsTypeArguments[i])
-                    : Create(info, context, function.ArgsTypeInfo[i].KnownType, [], jsTypeArguments[i].Type, new(ImmutableArray<JSTypeFlags>.Empty));
-                if (nested && !argument.Generator.IsResolvedWithoutErrors)
+                    ? ResolveChild(info, context, function.ArgsTypeInfo[i], annotation.Arguments[i])
+                    : ResolveLeaf(info, context, function.ArgsTypeInfo[i].KnownType, annotation.Arguments[i].Type);
+                if (nested && !argument.IsResolved)
                 {
                     return argument;
                 }
-                arguments[i] = argument.GetBindingType();
+                arguments[i] = argument.Binding;
             }
-            MarshalerKind kind = function.IsAction ? MarshalerKind.Action : MarshalerKind.Function;
-            return new(
-                ResolvedGenerator.Resolved(new FuncJSGenerator(info, context, function.IsAction, Array.ConvertAll(arguments, static argument => argument.Kind), arguments)),
-                kind,
-                Binding: new JSBindingType(kind, arguments));
+            return Resolved(new FuncJSGenerator(info, context, function.IsAction, arguments), new JSBindingType(function.IsAction ? MarshalerKind.Action : MarshalerKind.Function, arguments));
         }
 
-        // Resolves an array with the rules for its element: the annotation Array<T> names the JS type of the element,
-        // and the element needs one where it would on its own. Only some element types have an array.
-        private static ResolvedGeneratorAndType CreateArray(TypePositionInfo info, StubCodeContext context, KnownManagedType elementType, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
+        // The rules for a type that has no children, and for an element, a result or an argument: the JS type that the annotation names, or the default for the type
+        // where it has one, and where it has not, the request to annotate it.
+        private static ResolvedGeneratorAndType ResolveLeaf(TypePositionInfo info, StubCodeContext context, KnownManagedType type, JSTypeFlags jsType)
         {
-            JSTypeFlags elementJsType;
-            if (jsType == JSTypeFlags.Missing)
+            return (type, jsType) switch
             {
-                elementJsType = JSTypeFlags.Missing;
-            }
-            else if (jsType == JSTypeFlags.Array && jsTypeArguments.Length == 1)
-            {
-                elementJsType = jsTypeArguments[0].Type;
-            }
-            else
-            {
-                return FallThrough(info, context, jsType);
-            }
+                // void
+                (KnownManagedType.Void, JSTypeFlags.Void) => Forward(info, context, MarshalerKind.Void),
+                (KnownManagedType.Void, JSTypeFlags.None or JSTypeFlags.Discard or JSTypeFlags.Missing) => Forward(info, context, MarshalerKind.Discard),
+                (KnownManagedType.Void, JSTypeFlags.DiscardNoWait) => Forward(info, context, MarshalerKind.DiscardNoWait),
 
-            if (elementType is not (KnownManagedType.Byte or KnownManagedType.String or KnownManagedType.Double or KnownManagedType.Single or KnownManagedType.Int32 or KnownManagedType.JSObject or KnownManagedType.Object))
-            {
-                return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
-            }
+                // primitive, annotated or missing
+                (KnownManagedType.Boolean, JSTypeFlags.Boolean or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.Boolean),
+                (KnownManagedType.Byte, JSTypeFlags.Number or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.Byte),
+                (KnownManagedType.Char, JSTypeFlags.String or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.Char),
+                (KnownManagedType.Int16, JSTypeFlags.Number or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.Int16),
+                (KnownManagedType.Int32, JSTypeFlags.Number or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.Int32),
+                (KnownManagedType.Single, JSTypeFlags.Number or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.Single),
+                (KnownManagedType.Double, JSTypeFlags.Number or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.Double),
+                (KnownManagedType.IntPtr, JSTypeFlags.Number or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.IntPtr),
+                (KnownManagedType.Exception, JSTypeFlags.Error or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.Exception),
+                (KnownManagedType.JSObject, JSTypeFlags.Object or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.JSObject),
+                (KnownManagedType.String, JSTypeFlags.String or JSTypeFlags.Missing) => Primitive(info, context, MarshalerKind.String),
 
-            ResolvedGeneratorAndType element = Create(info, context, elementType, [], elementJsType, new(ImmutableArray<JSTypeFlags>.Empty));
-            if (!element.Generator.IsResolvedWithoutErrors)
-            {
-                // an annotation that does not fit the element is unsupported; the element on its own can ask for one
-                return elementJsType == JSTypeFlags.Missing ? element : Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
-            }
-            return new(ResolvedGenerator.Resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Array)), MarshalerKind.Array, [element.Kind]);
-        }
+                // primitive, annotated only
+                (KnownManagedType.Int64, JSTypeFlags.Number) => Primitive(info, context, MarshalerKind.Int52),
+                (KnownManagedType.Int64, JSTypeFlags.BigInt) => Primitive(info, context, MarshalerKind.BigInt64),
+                (KnownManagedType.DateTime, JSTypeFlags.Date) => Primitive(info, context, MarshalerKind.DateTime),
+                (KnownManagedType.DateTimeOffset, JSTypeFlags.Date) => Primitive(info, context, MarshalerKind.DateTimeOffset),
+                (KnownManagedType.Object, JSTypeFlags.Any) => Primitive(info, context, MarshalerKind.Object),
+                (KnownManagedType.Int64 or KnownManagedType.DateTime or KnownManagedType.DateTimeOffset or KnownManagedType.Object, JSTypeFlags.Missing) => NeedsAnnotation(info, context),
 
-        // A Task of an array or a delegate, or a delegate with a Task argument or result.
-        private static bool IsNested(JSTypeInfo typeInfo) => typeInfo switch
-        {
-            JSTaskTypeInfo { ResultTypeInfo: not JSSimpleTypeInfo } => true,
-            JSFunctionTypeInfo function => function.ArgsTypeInfo.Any(static argument => argument is not JSSimpleTypeInfo),
-            _ => false,
-        };
+                // void only JSType on non-void
+                (not KnownManagedType.Void, JSTypeFlags.Discard) => Fail(info, context, SR.DiscardOnlyVoid),
+                (not KnownManagedType.Void, JSTypeFlags.DiscardNoWait) => Fail(info, context, SR.DiscardNoWaitOnlyVoid),
 
-        // Resolves a nested type, at the top level or as a child. The annotation has to name the JS type at every level.
-        // A child that nests again comes back here, so the nested shapes compose: Task<Func<Task<int>>> is a Task of a delegate with a Task result.
-        private static ResolvedGeneratorAndType CreateNested(TypePositionInfo info, StubCodeContext context, JSTypeInfo typeInfo, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
-        {
-            if (jsType == JSTypeFlags.Missing)
-            {
-                return Fail(info, context, SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName));
-            }
-
-            switch (typeInfo)
-            {
-                case JSTaskTypeInfo task when jsType == JSTypeFlags.Promise && jsTypeArguments.Length == 1:
-                {
-                    ResolvedGeneratorAndType result = CreateChild(info, context, task.ResultTypeInfo, jsTypeArguments[0]);
-                    if (result.Binding is not JSBindingType resultBinding)
-                    {
-                        return result;
-                    }
-                    return new(
-                        ResolvedGenerator.Resolved(new TaskJSGenerator(info, context, resultBinding.Kind, resultBinding)),
-                        MarshalerKind.Task,
-                        Binding: new JSBindingType(MarshalerKind.Task, [resultBinding]));
-                }
-                default:
-                    return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
-            }
-        }
-
-        // Resolves a Task result or a delegate argument: a nested child with the rules above, any other with the rules for a top-level type.
-        // Only its binding type is kept: the generator of the parent writes the marshalling code for its children.
-        private static ResolvedGeneratorAndType CreateChild(TypePositionInfo info, StubCodeContext context, JSTypeInfo typeInfo, JSTypeArgument jsTypeArgument)
-        {
-            ResolvedGeneratorAndType child = typeInfo switch
-            {
-                JSFunctionTypeInfo function => CreateFunction(info, context, function, jsTypeArgument.Type, jsTypeArgument.Arguments.Array),
-                JSTaskTypeInfo task when IsNested(task) => CreateNested(info, context, task, jsTypeArgument.Type, jsTypeArgument.Arguments.Array),
-                JSTaskTypeInfo task => CreateTask(info, context, task, jsTypeArgument.Type, jsTypeArgument.Arguments.Array),
-                JSArrayTypeInfo array => CreateArray(info, context, array.ElementTypeInfo.KnownType, jsTypeArgument.Type, jsTypeArgument.Arguments.Array),
-                _ => Create(info, context, typeInfo.KnownType, [], jsTypeArgument.Type, jsTypeArgument.ArgumentTypes),
+                _ => Unsupported(info, context),
             };
-            if (!child.Generator.IsResolvedWithoutErrors)
-            {
-                return child;
-            }
-
-            // the rules for a delegate let an argument that does not match its annotation through as None
-            JSBindingType binding = child.GetBindingType();
-            if (binding.Kind == MarshalerKind.None || binding.Arguments?.Any(static argument => argument.Kind == MarshalerKind.None) == true)
-            {
-                return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
-            }
-            return child with { Binding = binding };
         }
 
-        // What the rule table says to a type and an annotation that no row for the type takes: Discard is only for void, any other is unsupported.
+        // What a type with children is told when no rule for the type takes the annotation: Discard is only for void, any other annotation is unsupported.
         private static ResolvedGeneratorAndType FallThrough(TypePositionInfo info, StubCodeContext context, JSTypeFlags jsType)
         {
             return jsType switch
             {
                 JSTypeFlags.Discard => Fail(info, context, SR.DiscardOnlyVoid),
                 JSTypeFlags.DiscardNoWait => Fail(info, context, SR.DiscardNoWaitOnlyVoid),
-                _ => Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
+                _ => Unsupported(info, context),
             };
         }
 
-        private static ResolvedGeneratorAndType Fail(TypePositionInfo info, StubCodeContext context, string failReason)
+        private static ResolvedGeneratorAndType Resolved(IBoundMarshallingGenerator generator, JSBindingType binding)
+        {
+            return new(ResolvedGenerator.Resolved(generator), binding);
+        }
+
+        private static ResolvedGeneratorAndType Primitive(TypePositionInfo info, StubCodeContext context, MarshalerKind kind)
+        {
+            return Resolved(new PrimitiveJSGenerator(info, context, kind), new JSBindingType(kind));
+        }
+
+        private static ResolvedGeneratorAndType Forward(TypePositionInfo info, StubCodeContext context, MarshalerKind kind)
+        {
+            return Resolved(new Forwarder().Bind(info, context), new JSBindingType(kind));
+        }
+
+        private static ResolvedGeneratorAndType Unsupported(TypePositionInfo info, StubCodeContext context)
+        {
+            return Fail(info, context, SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName));
+        }
+
+        private static ResolvedGeneratorAndType NeedsAnnotation(TypePositionInfo info, StubCodeContext context)
+        {
+            return Fail(info, context, SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName));
+        }
+
+        private static ResolvedGeneratorAndType Fail(TypePositionInfo info, StubCodeContext context, string? failReason)
         {
             return new(
                 ResolvedGenerator.NotSupported(info, context, new(info)
                 {
                     NotSupportedDetails = failReason
                 }),
-                MarshalerKind.None);
-        }
-
-        private static ResolvedGeneratorAndType Create(TypePositionInfo info, StubCodeContext context, KnownManagedType marshaledType, KnownManagedType[] argumentTypes, JSTypeFlags jsType, SequenceEqualImmutableArray<JSTypeFlags>? jsTypeArguments)
-        {
-            return (marshaledType, jsType, argumentTypes, jsTypeArguments) switch
-            {
-                // void
-                (KnownManagedType.Void, JSTypeFlags.Void, _, _) => resolved(new Forwarder().Bind(info, context), MarshalerKind.Void),
-                (KnownManagedType.Void, JSTypeFlags.None or JSTypeFlags.Discard, _, _) => resolved(new Forwarder().Bind(info, context), MarshalerKind.Discard),
-                (KnownManagedType.Void, JSTypeFlags.DiscardNoWait, _, _) => resolved(new Forwarder().Bind(info, context), MarshalerKind.DiscardNoWait),
-
-                // void missing
-                (KnownManagedType.Void, JSTypeFlags.Missing, _, _) => resolved(new Forwarder().Bind(info, context), MarshalerKind.Discard),
-
-                // primitive
-                (KnownManagedType.Boolean, JSTypeFlags.Boolean, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Boolean), MarshalerKind.Boolean),
-                (KnownManagedType.Byte, JSTypeFlags.Number, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Byte), MarshalerKind.Byte),
-                (KnownManagedType.Char, JSTypeFlags.String, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Char), MarshalerKind.Char),
-                (KnownManagedType.Int16, JSTypeFlags.Number, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int16), MarshalerKind.Int16),
-                (KnownManagedType.Int32, JSTypeFlags.Number, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int32), MarshalerKind.Int32),
-                (KnownManagedType.Int64, JSTypeFlags.Number, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int52), MarshalerKind.Int52),
-                (KnownManagedType.Int64, JSTypeFlags.BigInt, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.BigInt64), MarshalerKind.BigInt64),
-                (KnownManagedType.Single, JSTypeFlags.Number, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Single), MarshalerKind.Single),
-                (KnownManagedType.Double, JSTypeFlags.Number, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Double), MarshalerKind.Double),
-                (KnownManagedType.IntPtr, JSTypeFlags.Number, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.IntPtr), MarshalerKind.IntPtr),
-                (KnownManagedType.DateTime, JSTypeFlags.Date, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.DateTime), MarshalerKind.DateTime),
-                (KnownManagedType.DateTimeOffset, JSTypeFlags.Date, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.DateTimeOffset), MarshalerKind.DateTimeOffset),
-                (KnownManagedType.Exception, JSTypeFlags.Error, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Exception), MarshalerKind.Exception),
-                (KnownManagedType.JSObject, JSTypeFlags.Object, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.JSObject), MarshalerKind.JSObject),
-                (KnownManagedType.String, JSTypeFlags.String, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.String), MarshalerKind.String),
-                (KnownManagedType.Object, JSTypeFlags.Any, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Object), MarshalerKind.Object),
-
-                // primitive missing
-                (KnownManagedType.Boolean, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Boolean), MarshalerKind.Boolean),
-                (KnownManagedType.Byte, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Byte), MarshalerKind.Byte),
-                (KnownManagedType.Char, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Char), MarshalerKind.Char),
-                (KnownManagedType.Int16, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int16), MarshalerKind.Int16),
-                (KnownManagedType.Int32, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Int32), MarshalerKind.Int32),
-                (KnownManagedType.Single, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Single), MarshalerKind.Single),
-                (KnownManagedType.Double, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Double), MarshalerKind.Double),
-                (KnownManagedType.IntPtr, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.IntPtr), MarshalerKind.IntPtr),
-                (KnownManagedType.Exception, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.Exception), MarshalerKind.Exception),
-                (KnownManagedType.JSObject, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.JSObject), MarshalerKind.JSObject),
-                (KnownManagedType.String, JSTypeFlags.Missing, _, _) => resolved(new PrimitiveJSGenerator(info, context, MarshalerKind.String), MarshalerKind.String),
-
-                // primitive forced
-                (KnownManagedType.Int64, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.DateTime, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.DateTimeOffset, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-                (KnownManagedType.Object, JSTypeFlags.Missing, _, _) => failWithReason(SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName)),
-
-                // void only JSType on non-void
-                (not KnownManagedType.Void, JSTypeFlags.Discard, _, _) => failWithReason(SR.DiscardOnlyVoid),
-                (not KnownManagedType.Void, JSTypeFlags.DiscardNoWait, _, _) => failWithReason(SR.DiscardNoWaitOnlyVoid),
-
-
-                _ => failWithReason(SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName)),
-            };
-
-            ResolvedGeneratorAndType failWithReason(string failReason)
-            {
-                return new(
-                    ResolvedGenerator.NotSupported(info, context, new(info)
-                    {
-                        NotSupportedDetails = failReason
-                    }),
-                    MarshalerKind.None);
-            }
-
-            ResolvedGeneratorAndType resolved(IBoundMarshallingGenerator generator, MarshalerKind baseKind, IEnumerable<MarshalerKind>? subKinds = null)
-            {
-                return new(ResolvedGenerator.Resolved(generator), baseKind, subKinds);
-            }
+                new JSBindingType(MarshalerKind.None));
         }
     }
 }
