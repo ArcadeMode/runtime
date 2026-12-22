@@ -31,8 +31,7 @@ namespace Microsoft.Interop.JavaScript
             return new JSMarshallingInfo(NoMarshallingInfo.Instance, JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type))
             {
                 JSType = jsType.Type,
-                JSTypeArguments = jsType.ArgumentTypes,
-                NestedJSTypeArguments = jsType.Arguments,
+                JSTypeArguments = jsType.Arguments,
             };
         }
 

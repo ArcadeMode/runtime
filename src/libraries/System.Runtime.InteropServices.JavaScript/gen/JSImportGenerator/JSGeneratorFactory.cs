@@ -52,7 +52,7 @@ namespace Microsoft.Interop.JavaScript
                 return Fail(info, context, null);
             }
 
-            var annotation = new JSTypeArgument(jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments ?? new(ImmutableArray<JSTypeArgument>.Empty));
+            var annotation = new JSTypeArgument(jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments ?? new(ImmutableArray<JSTypeArgument>.Empty));
             return Resolve(info, context, jsMarshalingInfo.TypeInfo, annotation);
         }
 
