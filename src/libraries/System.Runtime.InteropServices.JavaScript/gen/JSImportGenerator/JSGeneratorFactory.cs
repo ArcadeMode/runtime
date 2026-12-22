@@ -48,8 +48,6 @@ namespace Microsoft.Interop.JavaScript
 
         private static ResolvedGeneratorAndType Create(TypePositionInfo info, JSMarshallingInfo jsMarshalingInfo, StubCodeContext context)
         {
-            bool isToJs = MarshallerHelpers.GetMarshalDirection(info, context) == MarshalDirection.ManagedToUnmanaged;
-
             switch (jsMarshalingInfo)
             {
                 // invalid
@@ -58,37 +56,37 @@ namespace Microsoft.Interop.JavaScript
 
                 // task of an array or a delegate, or a delegate with a task argument or result
                 case { TypeInfo: JSTypeInfo nested } when IsNested(nested):
-                    return CreateNested(info, context, isToJs, nested, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
+                    return CreateNested(info, context, nested, jsMarshalingInfo.JSType, jsMarshalingInfo.NestedJSTypeArguments?.Array ?? ImmutableArray<JSTypeArgument>.Empty);
 
                 // primitive
                 case { TypeInfo: JSSimpleTypeInfo simple }:
-                    return Create(info, context, isToJs, simple.KnownType, [], jsMarshalingInfo.JSType, new(ImmutableArray<JSTypeFlags>.Empty));
+                    return Create(info, context, simple.KnownType, [], jsMarshalingInfo.JSType, new(ImmutableArray<JSTypeFlags>.Empty));
 
                 // nullable
                 case { TypeInfo: JSNullableTypeInfo nullable }:
-                    return Create(info, context, isToJs, nullable.KnownType, [nullable.ResultTypeInfo.KnownType], jsMarshalingInfo.JSType, null);
+                    return Create(info, context, nullable.KnownType, [nullable.ResultTypeInfo.KnownType], jsMarshalingInfo.JSType, null);
 
                 // array
                 case { TypeInfo: JSArrayTypeInfo array }:
-                    return Create(info, context, isToJs, array.KnownType, [array.ElementTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return Create(info, context, array.KnownType, [array.ElementTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
 
                 // array segment
                 case { TypeInfo: JSArraySegmentTypeInfo segment }:
-                    return Create(info, context, isToJs, segment.KnownType, [segment.ElementTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return Create(info, context, segment.KnownType, [segment.ElementTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
 
                 // span
                 case { TypeInfo: JSSpanTypeInfo span }:
-                    return Create(info, context, isToJs, span.KnownType, [span.ElementTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return Create(info, context, span.KnownType, [span.ElementTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
 
                 // task
                 case { TypeInfo: JSTaskTypeInfo { ResultTypeInfo.KnownType: KnownManagedType.Void } task }:
-                    return Create(info, context, isToJs, task.KnownType, [], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return Create(info, context, task.KnownType, [], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
                 case { TypeInfo: JSTaskTypeInfo task }:
-                    return Create(info, context, isToJs, task.KnownType, [task.ResultTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return Create(info, context, task.KnownType, [task.ResultTypeInfo.KnownType], jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
 
                 // action + function
                 case { TypeInfo: JSFunctionTypeInfo function }:
-                    return Create(info, context, isToJs, function.KnownType, function.ArgsTypeInfo.Select(a => a.KnownType).ToArray(), jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
+                    return Create(info, context, function.KnownType, function.ArgsTypeInfo.Select(a => a.KnownType).ToArray(), jsMarshalingInfo.JSType, jsMarshalingInfo.JSTypeArguments);
 
                 default:
                     return new(ResolvedGenerator.NotSupported(info, context, new(info)), MarshalerKind.None);
@@ -105,7 +103,7 @@ namespace Microsoft.Interop.JavaScript
 
         // Resolves a nested type, at the top level or as a child. The annotation has to name the JS type at every level.
         // A child that nests again comes back here, so the nested shapes compose: Task<Func<Task<int>>> is a Task of a delegate with a Task result.
-        private static ResolvedGeneratorAndType CreateNested(TypePositionInfo info, StubCodeContext context, bool isToJs, JSTypeInfo typeInfo, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
+        private static ResolvedGeneratorAndType CreateNested(TypePositionInfo info, StubCodeContext context, JSTypeInfo typeInfo, JSTypeFlags jsType, ImmutableArray<JSTypeArgument> jsTypeArguments)
         {
             if (jsType == JSTypeFlags.Missing)
             {
@@ -116,7 +114,7 @@ namespace Microsoft.Interop.JavaScript
             {
                 case JSTaskTypeInfo task when jsType == JSTypeFlags.Promise && jsTypeArguments.Length == 1:
                 {
-                    ResolvedGeneratorAndType result = CreateChild(info, context, isToJs, task.ResultTypeInfo, jsTypeArguments[0]);
+                    ResolvedGeneratorAndType result = CreateChild(info, context, task.ResultTypeInfo, jsTypeArguments[0]);
                     if (result.Binding is not JSBindingType resultBinding)
                     {
                         return result;
@@ -135,8 +133,7 @@ namespace Microsoft.Interop.JavaScript
                     var arguments = new JSBindingType[function.ArgsTypeInfo.Length];
                     for (int i = 0; i < arguments.Length; i++)
                     {
-                        bool isReturn = !function.IsAction && i == arguments.Length - 1;
-                        ResolvedGeneratorAndType argument = CreateChild(info, context, isToJs ^ (!isReturn), function.ArgsTypeInfo[i], jsTypeArguments[i]);
+                        ResolvedGeneratorAndType argument = CreateChild(info, context, function.ArgsTypeInfo[i], jsTypeArguments[i]);
                         if (argument.Binding is not JSBindingType argumentBinding)
                         {
                             return argument;
@@ -156,11 +153,11 @@ namespace Microsoft.Interop.JavaScript
 
         // Resolves a Task result or a delegate argument: a nested child with the rules above, any other with the rules for a top-level type.
         // Only its binding type is kept: the generator of the parent writes the marshalling code for its children.
-        private static ResolvedGeneratorAndType CreateChild(TypePositionInfo info, StubCodeContext context, bool isToJs, JSTypeInfo typeInfo, JSTypeArgument jsTypeArgument)
+        private static ResolvedGeneratorAndType CreateChild(TypePositionInfo info, StubCodeContext context, JSTypeInfo typeInfo, JSTypeArgument jsTypeArgument)
         {
             if (IsNested(typeInfo))
             {
-                return CreateNested(info, context, isToJs, typeInfo, jsTypeArgument.Type, jsTypeArgument.Arguments.Array);
+                return CreateNested(info, context, typeInfo, jsTypeArgument.Type, jsTypeArgument.Arguments.Array);
             }
 
             KnownManagedType[] argumentTypes = typeInfo switch
@@ -171,7 +168,7 @@ namespace Microsoft.Interop.JavaScript
                 JSFunctionTypeInfo function => function.ArgsTypeInfo.Select(static argument => argument.KnownType).ToArray(),
                 _ => [],
             };
-            ResolvedGeneratorAndType child = Create(info, context, isToJs, typeInfo.KnownType, argumentTypes, jsTypeArgument.Type, jsTypeArgument.ArgumentTypes);
+            ResolvedGeneratorAndType child = Create(info, context, typeInfo.KnownType, argumentTypes, jsTypeArgument.Type, jsTypeArgument.ArgumentTypes);
             if (!child.Generator.IsResolvedWithoutErrors)
             {
                 return child;
@@ -196,7 +193,7 @@ namespace Microsoft.Interop.JavaScript
                 MarshalerKind.None);
         }
 
-        private static ResolvedGeneratorAndType Create(TypePositionInfo info, StubCodeContext context, bool isToJs, KnownManagedType marshaledType, KnownManagedType[] argumentTypes, JSTypeFlags jsType, SequenceEqualImmutableArray<JSTypeFlags>? jsTypeArguments)
+        private static ResolvedGeneratorAndType Create(TypePositionInfo info, StubCodeContext context, KnownManagedType marshaledType, KnownManagedType[] argumentTypes, JSTypeFlags jsType, SequenceEqualImmutableArray<JSTypeFlags>? jsTypeArguments)
         {
             return (marshaledType, jsType, argumentTypes, jsTypeArguments) switch
             {
@@ -414,9 +411,7 @@ namespace Microsoft.Interop.JavaScript
                 var argsMarshalers = new List<MarshalerKind>();
                 for (int i = 0; i < argTypes.Length; i++)
                 {
-                    var isReturn = managedType == KnownManagedType.Function && i == argJSTypes.Length - 1;
-
-                    var gen = Create(info, context, isToJs ^ (!isReturn), argTypes[i], Array.Empty<KnownManagedType>(), argJSTypes[i], new(ImmutableArray<JSTypeFlags>.Empty));
+                    var gen = Create(info, context, argTypes[i], Array.Empty<KnownManagedType>(), argJSTypes[i], new(ImmutableArray<JSTypeFlags>.Empty));
                     argsMarshalers.Add(gen.Kind);
                 }
                 var maxArgs = managedType == KnownManagedType.Action ? 3 : 4;
