@@ -358,6 +358,73 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
         #endregion
 
+        #region Nullable inside a Task or a delegate
+
+        [Theory]
+        [InlineData(5)]
+        [InlineData(0)]
+        [InlineData(null)]
+        public async Task TaskOfNullableFromJS(int? value)
+        {
+            Assert.Equal(value, await JavaScriptTestHelper.promiseOfValue_NullableInt32(value));
+        }
+
+        // beyond 2^53, so the value only survives as a BigInt
+        [Theory]
+        [InlineData(1L << 60)]
+        [InlineData(0L)]
+        [InlineData(null)]
+        public async Task TaskOfNullableBigIntFromJS(long? value)
+        {
+            Assert.Equal(value, await JavaScriptTestHelper.promiseOfValue_NullableBigInt64(value));
+        }
+
+        // C# to JS to a JSExport that awaits it, and the JSExport's Task back to JS and to C#
+        [Theory]
+        [InlineData(5, false)]
+        [InlineData(0, false)]
+        [InlineData(null, false)]
+        [InlineData(5, true)]
+        [InlineData(0, true)]
+        [InlineData(null, true)]
+        public async Task TaskOfNullableRoundTrips(int? value, bool pending)
+        {
+            Task<int?> task = pending ? JavaScriptTestHelper.Delayed(value) : Task.FromResult(value);
+            Assert.Equal(value, await JavaScriptTestHelper.invoke1_TaskOfNullableInt32(task, nameof(JavaScriptTestHelper.AwaitTaskOfNullableInt32)));
+        }
+
+        // C# calls a JS function: the argument goes C# to JS, the result JS to C#
+        [Theory]
+        [InlineData(null, 0)]
+        [InlineData(0, null)]
+        [InlineData(5, 6)]
+        public void FuncOfNullableFromJS(int? value, int? expected)
+        {
+            Func<int?, int?> mapper = JavaScriptTestHelper.getNullableMapper();
+            Assert.Equal(expected, mapper(value));
+        }
+
+        // JS calls a C# Func: the argument goes JS to C#, the result C# to JS
+        [Fact]
+        public void FuncOfNullableToJS()
+        {
+            Assert.Equal("[0,null,6]", JavaScriptTestHelper.callNullableMapper(MapNullable));
+        }
+
+        // C# calls a JS Action, which records what it got; JS must see null, not undefined or 0
+        [Theory]
+        [InlineData(null, "null")]
+        [InlineData(0, "number:0")]
+        [InlineData(5, "number:5")]
+        public void ActionOfNullableFromJS(int? value, string expected)
+        {
+            Action<int?> recorder = JavaScriptTestHelper.getNullableRecorder();
+            recorder(value);
+            Assert.Equal(expected, JavaScriptTestHelper.describeLastNullable());
+        }
+
+        #endregion
+
         #region A Task without a result inside a delegate
 
         // C# never reads the value that the promise of a Task without a result resolves to, so it must not be marshaled,
@@ -1630,6 +1697,41 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         [JSImport("echo1", "JavaScriptTestHelper")]
         [return: JSMarshalAs<JSType.Promise<JSType.Array<JSType.Number>>>]
         internal static partial Task<int[]>? echo1_TaskOfInt32Array([JSMarshalAs<JSType.Promise<JSType.Array<JSType.Number>>>] Task<int[]>? value);
+
+        #endregion
+
+        #region Nested types: nullable
+
+        [JSImport("promiseOfValue", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.Number>>]
+        internal static partial Task<int?> promiseOfValue_NullableInt32([JSMarshalAs<JSType.Number>] int? value);
+
+        [JSImport("promiseOfValue", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.BigInt>>]
+        internal static partial Task<long?> promiseOfValue_NullableBigInt64([JSMarshalAs<JSType.BigInt>] long? value);
+
+        [JSImport("invoke1", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Promise<JSType.Number>>]
+        internal static partial Task<int?> invoke1_TaskOfNullableInt32([JSMarshalAs<JSType.Promise<JSType.Number>>] Task<int?> value, [JSMarshalAs<JSType.String>] string name);
+        [JSExport]
+        [return: JSMarshalAs<JSType.Promise<JSType.Number>>]
+        internal static async Task<int?> AwaitTaskOfNullableInt32([JSMarshalAs<JSType.Promise<JSType.Number>>] Task<int?> value) => await value;
+
+        [JSImport("getNullableMapper", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>]
+        internal static partial Func<int?, int?> getNullableMapper();
+
+        [JSImport("callNullableMapper", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.String>]
+        internal static partial string callNullableMapper([JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>] Func<int?, int?> callback);
+
+        [JSImport("getNullableRecorder", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.Function<JSType.Number>>]
+        internal static partial Action<int?> getNullableRecorder();
+
+        [JSImport("describeLastNullable", "JavaScriptTestHelper")]
+        [return: JSMarshalAs<JSType.String>]
+        internal static partial string describeLastNullable();
 
         #endregion
 
