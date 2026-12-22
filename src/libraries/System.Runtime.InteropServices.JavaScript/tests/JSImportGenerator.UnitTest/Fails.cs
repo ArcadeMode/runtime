@@ -118,6 +118,54 @@ namespace JSImportGenerator.Unit.Tests
         }
 
         [Fact]
+        public async Task ValidateResolutionRules()
+        {
+            Compilation comp = TestUtils.CreateCompilation(CodeSnippets.ResolutionRulesToFail, allowUnsafe: true);
+            TestUtils.AssertPreSourceGeneratorCompilation(comp);
+
+            ImmutableArray<Diagnostic> analyzerDiags = await RunAnalyzerAsync(comp);
+
+            const string MoreInfo = "For more information see https://aka.ms/dotnet-wasm-jsinterop";
+            string[] expected =
+            [
+                // a Discard on a plain type, an array, a Task and a delegate
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a1'. {MoreInfo}",
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a2'. {MoreInfo}",
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a3'. {MoreInfo}",
+                // a nullable is rejected before the Discard rules
+                $"Type int? is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a4'. {MoreInfo}",
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a5'. {MoreInfo}",
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a6'. {MoreInfo}",
+                // a child of an array or a Task that does not match is unsupported, whatever it is
+                $"Type int[] is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a7'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<int> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a8'. {MoreInfo}",
+                // a nested Task or delegate rejects any other annotation as unsupported
+                $"Type global::System.Threading.Tasks.Task<int[]> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a9'. {MoreInfo}",
+                $"Type global::System.Func<global::System.Threading.Tasks.Task<int>> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a10'. {MoreInfo}",
+                // a type the table has no row for is unsupported, where an object needs an annotation
+                $"Type long[] is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a11'. {MoreInfo}",
+                $"Please annotate the argument with 'JSMarshalAsAttribute' to specify marshaling of object[]. The generated source will not handle marshalling of parameter 'a12'. {MoreInfo}",
+                // a Span of an element type without a row is unsupported, annotated or not
+                $"Type global::System.Span<long> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a13'. {MoreInfo}",
+                $"Type global::System.Span<long> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a14'. {MoreInfo}",
+                // the argument limit
+                $"Only functions with up to 3 arguments are currently supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a15'. {MoreInfo}",
+                // an annotation with another number of arguments
+                $"Type global::System.Func<int, int, int, int, int> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a16'. {MoreInfo}",
+                $"Type global::System.Func<int> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a17'. {MoreInfo}",
+                // a Task without a result takes Promise<Void> only, a Task with one takes Promise<its result>
+                $"Type global::System.Threading.Tasks.Task is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a18'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<int> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a19'. {MoreInfo}",
+                // a Task result needs the annotation a plain long needs
+                $"Please annotate the argument with 'JSMarshalAsAttribute' to specify marshaling of global::System.Threading.Tasks.Task<long>. The generated source will not handle marshalling of parameter 'a20'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<int> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a21'. {MoreInfo}",
+                $"Type long[] is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a22'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<int> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a23'. {MoreInfo}",
+            ];
+            Assert.Equal(expected.Order(), analyzerDiags.Select(static diagnostic => diagnostic.GetMessage()).Order());
+        }
+
+        [Fact]
         public async Task ValidateMalformedAnnotations()
         {
             Compilation comp = TestUtils.CreateCompilation(CodeSnippets.MalformedAnnotations, allowUnsafe: true);

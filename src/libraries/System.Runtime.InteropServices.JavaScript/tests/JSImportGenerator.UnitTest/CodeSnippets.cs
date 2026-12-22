@@ -337,6 +337,43 @@ namespace JSImportGenerator.Unit.Tests
             }
             """;
 
+        // One parameter per rule where the annotation of a type with children is resolved differently from the same annotation on a type without.
+        // The messages are pinned in Fails.ValidateResolutionRules.
+        public static readonly string ResolutionRulesToFail = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                internal static partial void Rules(
+                    [JSMarshalAs<JSType.Discard>] int a1,
+                    [JSMarshalAs<JSType.Discard>] int[] a2,
+                    [JSMarshalAs<JSType.Discard>] Task<int> a3,
+                    [JSMarshalAs<JSType.Discard>] int? a4,
+                    [JSMarshalAs<JSType.Discard>] Func<int> a5,
+                    [JSMarshalAs<JSType.Discard>] Span<byte> a6,
+                    [JSMarshalAs<JSType.Array<JSType.Discard>>] int[] a7,
+                    [JSMarshalAs<JSType.Promise<JSType.Discard>>] Task<int> a8,
+                    [JSMarshalAs<JSType.Discard>] Task<int[]> a9,
+                    [JSMarshalAs<JSType.Discard>] Func<Task<int>> a10,
+                    long[] a11,
+                    object[] a12,
+                    Span<long> a13,
+                    [JSMarshalAs<JSType.MemoryView>] Span<long> a14,
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number, JSType.Number>>] Action<int, int, int, int> a15,
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number, JSType.Number>>] Func<int, int, int, int, int> a16,
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>] Func<int> a17,
+                    [JSMarshalAs<JSType.Promise<JSType.Number>>] Task a18,
+                    [JSMarshalAs<JSType.Function<JSType.Number>>] Task<int> a19,
+                    Task<long> a20,
+                    [JSMarshalAs<JSType.Promise<JSType.Void>>] Task<int> a21,
+                    [JSMarshalAs<JSType.Array<JSType.Number>>] long[] a22,
+                    [JSMarshalAs<JSType.Number>] Task<int> a23);
+            }
+            """;
+
         public static readonly string ComposedNestedTypesOutput = """
             using System;
             using System.Runtime.InteropServices.JavaScript;
