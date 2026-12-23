@@ -227,6 +227,48 @@ namespace JSImportGenerator.Unit.Tests
         }
 
         [Fact]
+        public async Task ValidateInvalidTypeRules()
+        {
+            Compilation comp = TestUtils.CreateCompilation(CodeSnippets.InvalidTypeRulesToFail, allowUnsafe: true);
+            TestUtils.AssertPreSourceGeneratorCompilation(comp);
+
+            ImmutableArray<Diagnostic> analyzerDiags = await RunAnalyzerAsync(comp);
+
+            const string MoreInfo = "For more information see https://aka.ms/dotnet-wasm-jsinterop";
+            string[] expected =
+            [
+                // a type without a marshaller is unsupported with no reason at the top level, and with the type of the parameter where a parent takes it as a simple type
+                $"The type 'SomeStruct' is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a1'. {MoreInfo}",
+                $"Type global::SomeStruct[] is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a2'. {MoreInfo}",
+                $"Type global::System.Span<global::SomeStruct> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a3'. {MoreInfo}",
+                $"Type global::SomeStruct? is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a4'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<global::SomeStruct> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a5'. {MoreInfo}",
+                $"Type global::System.Func<global::SomeStruct> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a6'. {MoreInfo}",
+                $"Type global::System.Action<global::SomeStruct> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a7'. {MoreInfo}",
+                $"Type global::System.ArraySegment<global::SomeStruct> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a8'. {MoreInfo}",
+                // Discard on such a type keeps its own message, also as the argument of a delegate
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a9'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<global::SomeStruct> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a10'. {MoreInfo}",
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a11'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<global::SomeStruct[]> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a12'. {MoreInfo}",
+                // a shape that is not supported is unsupported with no reason
+                $"The type 'int[][]' is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b1'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<int[][]> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b2'. {MoreInfo}",
+                $"The type 'System.Threading.Tasks.Task<System.Threading.Tasks.Task<int>>' is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b3'. {MoreInfo}",
+                $"The type 'System.Func<int[]>' is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b4'. {MoreInfo}",
+                $"The type 'System.Span<int[]>' is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b5'. {MoreInfo}",
+                $"The type 'System.Threading.Tasks.Task<System.ArraySegment<int>>' is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b6'. {MoreInfo}",
+                // a parent that takes a simple type takes a child of an unsupported shape too, and reports the type of the parameter
+                $"Type global::System.Threading.Tasks.Task<global::System.Func<int[]>> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b7'. {MoreInfo}",
+                $"Type global::System.Func<global::System.Threading.Tasks.Task<global::System.Threading.Tasks.Task<int>>> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b8'. {MoreInfo}",
+                $"Type global::System.Threading.Tasks.Task<int[][]> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b9'. {MoreInfo}",
+                $"The type 'System.Action<System.Action>' is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b10'. {MoreInfo}",
+                $"Type global::System.Action<global::System.Threading.Tasks.Task<global::System.Action<global::System.ArraySegment<int>>>> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'b11'. {MoreInfo}",
+            ];
+            Assert.Equal(expected.Order(), analyzerDiags.Select(static diagnostic => diagnostic.GetMessage()).Order());
+        }
+
+        [Fact]
         public async Task ValidateMalformedAnnotations()
         {
             Compilation comp = TestUtils.CreateCompilation(CodeSnippets.MalformedAnnotations, allowUnsafe: true);

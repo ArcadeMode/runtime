@@ -422,6 +422,48 @@ namespace JSImportGenerator.Unit.Tests
             }
             """;
 
+        // A type the generator cannot describe is reported with its reason where a parent takes it as a simple type, and without one where it is the shape that is not supported.
+        // The messages are pinned in Fails.ValidateInvalidTypeRules.
+        public static readonly string InvalidTypeRulesToFail = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            struct SomeStruct { }
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                internal static partial void Invalid(
+                    SomeStruct a1,
+                    SomeStruct[] a2,
+                    Span<SomeStruct> a3,
+                    SomeStruct? a4,
+                    [JSMarshalAs<JSType.Promise<JSType.Number>>] Task<SomeStruct> a5,
+                    [JSMarshalAs<JSType.Function<JSType.Number>>] Func<SomeStruct> a6,
+                    [JSMarshalAs<JSType.Function<JSType.Number>>] Action<SomeStruct> a7,
+                    ArraySegment<SomeStruct> a8,
+                    [JSMarshalAs<JSType.Discard>] SomeStruct[] a9,
+                    [JSMarshalAs<JSType.Promise<JSType.Discard>>] Task<SomeStruct> a10,
+                    [JSMarshalAs<JSType.Function<JSType.Discard>>] Action<SomeStruct> a11,
+                    [JSMarshalAs<JSType.Promise<JSType.Array<JSType.Number>>>] Task<SomeStruct[]> a12);
+
+                [JSImport("DoesNotExist")]
+                internal static partial void Structure(
+                    int[][] b1,
+                    [JSMarshalAs<JSType.Promise<JSType.Array<JSType.Array<JSType.Number>>>>] Task<int[][]> b2,
+                    Task<Task<int>> b3,
+                    [JSMarshalAs<JSType.Function<JSType.Array<JSType.Number>>>] Func<int[]> b4,
+                    Span<int[]> b5,
+                    [JSMarshalAs<JSType.Promise<JSType.MemoryView>>] Task<ArraySegment<int>> b6,
+                    [JSMarshalAs<JSType.Promise<JSType.Function<JSType.Array<JSType.Number>>>>] Task<Func<int[]>> b7,
+                    [JSMarshalAs<JSType.Function<JSType.Promise<JSType.Promise<JSType.Number>>>>] Func<Task<Task<int>>> b8,
+                    [JSMarshalAs<JSType.Promise<JSType.Array<JSType.Number>>>] Task<int[][]> b9,
+                    [JSMarshalAs<JSType.Function<JSType.Function>>] Action<Action> b10,
+                    [JSMarshalAs<JSType.Function<JSType.Promise<JSType.Function<JSType.Number>>>>] Action<Task<Action<ArraySegment<int>>>> b11);
+            }
+            """;
+
         public static readonly string ComposedNestedTypesOutput = """
             using System;
             using System.Runtime.InteropServices.JavaScript;
