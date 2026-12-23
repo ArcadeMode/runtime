@@ -397,6 +397,31 @@ namespace JSImportGenerator.Unit.Tests
             }
             """;
 
+        // A delegate whose argument or result cannot be bound must not resolve: the failure is the delegate's.
+        // The messages are pinned in Fails.ValidateDelegateBindingFailures.
+        public static readonly string DelegateBindingToFail = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                internal static partial void Delegates(
+                    [JSMarshalAs<JSType.Function<JSType.String>>] Action<long> a1,
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.String>>] Func<int, long> a2,
+                    [JSMarshalAs<JSType.Function<JSType.String, JSType.Number>>] Func<long, int> a3,
+                    [JSMarshalAs<JSType.Function<JSType.Discard>>] Action<int> a4,
+                    [JSMarshalAs<JSType.Function<JSType.Number>>] Action<DateTime> a5,
+                    [JSMarshalAs<JSType.Promise<JSType.Function<JSType.Number, JSType.String>>>] Task<Func<int, long>> a6);
+
+                [JSImport("DoesNotExist")]
+                internal static partial void Controls(
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>] Func<int, long> a7,
+                    [JSMarshalAs<JSType.Function<JSType.String>>] Action<string> a8);
+            }
+            """;
+
         public static readonly string ComposedNestedTypesOutput = """
             using System;
             using System.Runtime.InteropServices.JavaScript;

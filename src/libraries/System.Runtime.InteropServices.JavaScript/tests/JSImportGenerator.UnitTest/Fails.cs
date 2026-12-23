@@ -194,6 +194,39 @@ namespace JSImportGenerator.Unit.Tests
         }
 
         [Fact]
+        public async Task ValidateDelegateBindingFailures()
+        {
+            Compilation comp = TestUtils.CreateCompilation(CodeSnippets.DelegateBindingToFail, allowUnsafe: true);
+            TestUtils.AssertPreSourceGeneratorCompilation(comp);
+
+            // no stub marshals a delegate that was rejected: the marshalling lambdas that are generated are the three of the two delegates in Controls
+            Compilation newComp = TestUtils.RunGenerators(comp, out _,
+                new Microsoft.Interop.JavaScript.JSImportGenerator(),
+                new Microsoft.Interop.JavaScript.JSExportGenerator());
+            string generated = string.Concat(newComp.SyntaxTrees.Select(static tree => tree.ToString()));
+            Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(generated, @"static \(ref ").Count);
+
+            ImmutableArray<Diagnostic> analyzerDiags = await RunAnalyzerAsync(comp);
+
+            const string MoreInfo = "For more information see https://aka.ms/dotnet-wasm-jsinterop";
+            string[] expected =
+            [
+                // an argument or the result whose annotation does not fit is the delegate's failure, wherever it is
+                $"Type global::System.Action<long> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a1'. {MoreInfo}",
+                $"Type global::System.Func<int, long> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a2'. {MoreInfo}",
+                $"Type global::System.Func<long, int> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a3'. {MoreInfo}",
+                // a Discard on an argument that is not void keeps its own message
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a4'. {MoreInfo}",
+                $"Type global::System.Action<global::System.DateTime> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a5'. {MoreInfo}",
+                // the same delegate as the result of a Task, which has always failed
+                $"Type global::System.Threading.Tasks.Task<global::System.Func<int, long>> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a6'. {MoreInfo}",
+                // the delegates in Controls resolve and report nothing
+            ];
+            Assert.Equal(expected.Order(), analyzerDiags.Select(static diagnostic => diagnostic.GetMessage()).Order());
+
+        }
+
+        [Fact]
         public async Task ValidateMalformedAnnotations()
         {
             Compilation comp = TestUtils.CreateCompilation(CodeSnippets.MalformedAnnotations, allowUnsafe: true);

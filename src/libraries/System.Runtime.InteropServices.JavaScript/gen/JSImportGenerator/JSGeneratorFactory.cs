@@ -73,17 +73,6 @@ namespace Microsoft.Interop.JavaScript
             };
         }
 
-        // Resolves the result of a Task or an argument of a delegate that nests. A child that is a delegate with simple arguments has bound an argument
-        // that its annotation does not fit as None; a child is unsupported then.
-        private static ResolvedGeneratorAndType ResolveChild(TypePositionInfo info, StubCodeContext context, JSTypeInfo typeInfo, JSTypeArgument annotation)
-        {
-            ResolvedGeneratorAndType child = Resolve(info, context, typeInfo, annotation);
-            if (child.IsResolved && (child.Binding.Kind == MarshalerKind.None || child.Binding.Arguments?.Any(static argument => argument.Kind == MarshalerKind.None) == true))
-            {
-                return Unsupported(info, context);
-            }
-            return child;
-        }
 
         // A Task of an array, a delegate or a nullable, or a delegate with a Task or nullable argument: the annotation has to name the JS type at every level.
         private static bool IsNested(JSTypeInfo typeInfo) => typeInfo switch
@@ -204,7 +193,7 @@ namespace Microsoft.Interop.JavaScript
                 return Resolved(new TaskJSGenerator(info, context, new JSBindingType(MarshalerKind.Void)), new JSBindingType(MarshalerKind.Task, []));
             }
 
-            ResolvedGeneratorAndType result = ResolveChild(info, context, task.ResultTypeInfo, resultAnnotation);
+            ResolvedGeneratorAndType result = Resolve(info, context, task.ResultTypeInfo, resultAnnotation);
             if (!result.IsResolved)
             {
                 // an annotation that does not fit a simple result is unsupported; the result on its own can ask for one
@@ -214,8 +203,7 @@ namespace Microsoft.Interop.JavaScript
         }
 
         // Resolves a delegate with the rules for each of its arguments: the annotation Function<T...> names the JS type of each, and an argument needs one where it would on its own.
-        // A delegate with an argument that nests, a Task, needs the annotation at every level and fails with the reason of its argument.
-        // A delegate whose arguments are all simple types has always bound an argument that its annotation does not fit as None, without a reason.
+        // An argument that cannot be bound fails the delegate with the reason of that argument. A delegate with an argument that nests, a Task, also needs the annotation at every level.
         private static ResolvedGeneratorAndType CreateFunction(TypePositionInfo info, StubCodeContext context, JSFunctionTypeInfo function, JSTypeArgument annotation)
         {
             bool nested = IsNested(function);
@@ -239,10 +227,8 @@ namespace Microsoft.Interop.JavaScript
             var arguments = new JSBindingType[function.ArgsTypeInfo.Length];
             for (int i = 0; i < arguments.Length; i++)
             {
-                ResolvedGeneratorAndType argument = nested
-                    ? ResolveChild(info, context, function.ArgsTypeInfo[i], annotation.Arguments[i])
-                    : ResolveLeaf(info, context, function.ArgsTypeInfo[i].KnownType, annotation.Arguments[i].Type);
-                if (nested && !argument.IsResolved)
+                ResolvedGeneratorAndType argument = Resolve(info, context, function.ArgsTypeInfo[i], annotation.Arguments[i]);
+                if (!argument.IsResolved)
                 {
                     return argument;
                 }
