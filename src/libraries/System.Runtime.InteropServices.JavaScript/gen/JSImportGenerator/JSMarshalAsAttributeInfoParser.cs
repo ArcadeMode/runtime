@@ -22,29 +22,37 @@ namespace Microsoft.Interop.JavaScript
         public bool CanParseAttributeType(INamedTypeSymbol attributeType) => attributeType.IsGenericType && SymbolEqualityComparer.Default.Equals(_jsMarshalAsAttribute, attributeType.ConstructUnboundGenericType());
         public MarshallingInfo ParseAttribute(AttributeData attributeData, ITypeSymbol type, int indirectionDepth, UseSiteAttributeProvider useSiteAttributes, GetMarshallingInfoCallback marshallingInfoCallback)
         {
-            JSTypeArgument jsType = ParseJSType(attributeData.AttributeClass!.TypeArguments[0]);
-            if (jsType.Type == JSTypeFlags.None)
+            JSTypeAnnotation annotation = ParseJSType(attributeData.AttributeClass!.TypeArguments[0]);
+            if (annotation.Type == JSTypeFlags.None)
             {
                 return JSMarshallingInfo.CreateMissing(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type));
             }
 
-            return JSMarshallingInfo.Create(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type), jsType);
+            return JSMarshallingInfo.Create(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type), annotation);
         }
 
         // A JS type is one of the classes nested in JSType, such as JSType.Number or JSType.Promise<T>, whose type arguments are JS types again.
         // Anything else is None: a C# type such as string or int[], a type parameter, or a type that doesn't exist.
         // None keeps its position, so an annotation with an argument of the wrong kind still has the right number of arguments.
-        private JSTypeArgument ParseJSType(ITypeSymbol type)
+        // The arity of Promise, Array and Function is fixed by the JSType classes; a type argument count that none of them has is None as well.
+        private JSTypeAnnotation ParseJSType(ITypeSymbol type)
         {
             if (type is not INamedTypeSymbol { TypeKind: not TypeKind.Error } namedType
                 || !SymbolEqualityComparer.Default.Equals(namedType.ContainingType, _jsType)
                 || !Enum.TryParse(namedType.Name, out JSTypeFlags jsType))
             {
-                return new JSTypeArgument(JSTypeFlags.None, ImmutableArray<JSTypeArgument>.Empty.ToSequenceEqual());
+                return new JSSimpleAnnotation(JSTypeFlags.None);
             }
-            return new JSTypeArgument(jsType, namedType.TypeArguments.Select(ParseJSType).ToSequenceEqualImmutableArray());
-        }
 
+            return (jsType, namedType.TypeArguments) switch
+            {
+                (JSTypeFlags.Promise, [var result]) => new JSPromiseAnnotation(ParseJSType(result)),
+                (JSTypeFlags.Array, [var element]) => new JSArrayAnnotation(ParseJSType(element).Type),
+                (JSTypeFlags.Function, var arguments) => new JSFunctionAnnotation(arguments.Select(ParseJSType).ToSequenceEqualImmutableArray()),
+                (JSTypeFlags.Promise or JSTypeFlags.Array, _) => new JSSimpleAnnotation(JSTypeFlags.None),
+                _ => new JSSimpleAnnotation(jsType),
+            };
+        }
         UseSiteAttributeData IUseSiteAttributeParser.ParseAttribute(AttributeData attributeData, IElementInfoProvider elementInfoProvider, GetMarshallingInfoCallback marshallingInfoCallback)
         {
             return new UseSiteAttributeData(0, NoCountInfo.Instance, attributeData);

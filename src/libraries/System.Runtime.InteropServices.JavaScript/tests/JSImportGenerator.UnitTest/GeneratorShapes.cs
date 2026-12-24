@@ -8,7 +8,7 @@ using Xunit;
 
 namespace JSImportGenerator.Unit.Tests
 {
-    // The generator switches over the cases of the type info and of the marshaler node: JSTypeResolver over the type infos,
+    // The generator switches over the cases of the type info, the annotation and the marshaler node: JSTypeResolver over the type infos and annotations,
     // and JSGeneratorResolver and BaseJSGenerator over the nodes. A switch ends in an arm that throws, so a case that is added and not handled
     // would only fail when a user's code reaches it. These tests fail first: when one does, handle the new case in those switches and then list it here.
     public class GeneratorShapes
@@ -37,6 +37,20 @@ namespace JSImportGenerator.Unit.Tests
                     "JSTaskTypeInfo",
                 },
                 CasesOf("JSTypeInfo"));
+        }
+
+        [Fact]
+        public void AnnotationCasesAreTheOnesTheResolverHandles()
+        {
+            Assert.Equal(
+                new[]
+                {
+                    "JSArrayAnnotation",
+                    "JSFunctionAnnotation",
+                    "JSPromiseAnnotation",
+                    "JSSimpleAnnotation",
+                },
+                CasesOf("JSTypeAnnotation"));
         }
 
         [Fact]

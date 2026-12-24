@@ -15,7 +15,7 @@ namespace Microsoft.Interop.JavaScript
     internal static class JSTypeResolver
     {
         // A type that the generator does not marshal is reported without a reason.
-        public static JSTypeResolution Resolve(JSTypeInfo typeInfo, JSTypeArgument annotation)
+        public static JSTypeResolution Resolve(JSTypeInfo typeInfo, JSTypeAnnotation annotation)
         {
             if (!IsDescribed(typeInfo))
             {
@@ -52,7 +52,7 @@ namespace Microsoft.Interop.JavaScript
         // The type as the rules for a type without type arguments see it: itself if it is simple, and no known type if it is not described.
         private static JSTypeInfo AsSimple(JSTypeInfo typeInfo) => typeInfo is JSSimpleTypeInfo ? typeInfo : new JSInvalidTypeInfo();
 
-        private static JSTypeResolution ResolveType(JSTypeInfo typeInfo, JSTypeArgument annotation)
+        private static JSTypeResolution ResolveType(JSTypeInfo typeInfo, JSTypeAnnotation annotation)
         {
             // a child that is not described is unsupported, with the rules for a type that no row takes
             if (!IsDescribed(typeInfo))
@@ -63,68 +63,68 @@ namespace Microsoft.Interop.JavaScript
             return typeInfo switch
             {
                 JSSimpleTypeInfo => ResolveLeaf(typeInfo, annotation.Type),
-                JSNullableTypeInfo nullable => ResolveNullable(nullable, annotation.Type),
-                JSArrayTypeInfo array => ResolveArray(array, annotation),
-                JSArraySegmentTypeInfo segment => ResolveView(MarshalerKind.ArraySegment, segment.ElementTypeInfo, segment.FullTypeName, annotation.Type),
-                JSSpanTypeInfo span => ResolveView(MarshalerKind.Span, span.ElementTypeInfo, span.FullTypeName, annotation.Type),
-                JSTaskTypeInfo task => ResolveTask(task, annotation),
-                JSFunctionTypeInfo function => ResolveFunction(function, annotation),
+                JSNullableTypeInfo nullableTypeInfo => ResolveNullable(nullableTypeInfo, annotation.Type),
+                JSArrayTypeInfo arrayTypeInfo => ResolveArray(arrayTypeInfo, annotation),
+                JSArraySegmentTypeInfo segmentTypeInfo => ResolveView(MarshalerKind.ArraySegment, segmentTypeInfo.ElementTypeInfo, segmentTypeInfo.FullTypeName, annotation.Type),
+                JSSpanTypeInfo spanTypeInfo => ResolveView(MarshalerKind.Span, spanTypeInfo.ElementTypeInfo, spanTypeInfo.FullTypeName, annotation.Type),
+                JSTaskTypeInfo taskTypeInfo => ResolveTask(taskTypeInfo, annotation),
+                JSFunctionTypeInfo functionTypeInfo => ResolveFunction(functionTypeInfo, annotation),
                 _ => throw new UnreachableException(),
             };
         }
 
         // A Task of an array, a delegate or a nullable, or a delegate with a Task or nullable argument: the annotation has to name the JS type at every level.
-        private static bool IsNested(JSTaskTypeInfo task) => !HasNoTypeArguments(task.ResultTypeInfo);
+        private static bool IsNested(JSTaskTypeInfo taskTypeInfo) => !HasNoTypeArguments(taskTypeInfo.ResultTypeInfo);
 
-        private static bool IsNested(JSFunctionTypeInfo function) => function.ArgsTypeInfo.Any(static argument => !HasNoTypeArguments(argument));
+        private static bool IsNested(JSFunctionTypeInfo functionTypeInfo) => functionTypeInfo.ArgsTypeInfo.Any(static argument => !HasNoTypeArguments(argument));
 
         // Resolves a Nullable<T> with the rules for T: the annotation names the JS type of T, and T needs one where it would on its own.
-        private static JSTypeResolution ResolveNullable(JSNullableTypeInfo nullable, JSTypeFlags jsType)
+        private static JSTypeResolution ResolveNullable(JSNullableTypeInfo nullableTypeInfo, JSTypeFlags jsType)
         {
-            // the rules for T would say that Discard is only for void; a nullable has always been unsupported with it
+            // the rules for T would say that Discard is only for void; a nullableTypeInfo has always been unsupported with it
             if (jsType is JSTypeFlags.Discard or JSTypeFlags.DiscardNoWait)
             {
                 return Unsupported();
             }
 
-            JSTypeResolution underlying = ResolveLeaf(AsSimple(nullable.ResultTypeInfo), jsType);
+            JSTypeResolution underlying = ResolveLeaf(AsSimple(nullableTypeInfo.ResultTypeInfo), jsType);
             if (underlying.Node is not JSSimpleNode simple)
             {
                 return underlying;
             }
-            return new JSNullableNode(simple, nullable.FullTypeName);
+            return new JSNullableNode(simple, nullableTypeInfo.FullTypeName);
         }
 
         // Resolves an array with the rules for its element: the annotation Array<T> names the JS type of the element,
         // and the element needs one where it would on its own. Only some element types have an array.
-        private static JSTypeResolution ResolveArray(JSArrayTypeInfo array, JSTypeArgument annotation)
+        private static JSTypeResolution ResolveArray(JSArrayTypeInfo arrayTypeInfo, JSTypeAnnotation annotation)
         {
             JSTypeFlags elementJsType;
-            if (annotation.Type == JSTypeFlags.Missing)
+            if (annotation is JSArrayAnnotation arrayAnnotation)
+            {
+                elementJsType = arrayAnnotation.Element;
+            }
+            else if (annotation.Type == JSTypeFlags.Missing)
             {
                 elementJsType = JSTypeFlags.Missing;
-            }
-            else if (annotation.Type == JSTypeFlags.Array && annotation.Arguments.Length == 1)
-            {
-                elementJsType = annotation.Arguments[0].Type;
             }
             else
             {
                 return FallThrough(annotation.Type);
             }
 
-            if (AsSimple(array.ElementTypeInfo).KnownType is not (KnownManagedType.Byte or KnownManagedType.String or KnownManagedType.Double or KnownManagedType.Single or KnownManagedType.Int32 or KnownManagedType.JSObject or KnownManagedType.Object))
+            if (AsSimple(arrayTypeInfo.ElementTypeInfo).KnownType is not (KnownManagedType.Byte or KnownManagedType.String or KnownManagedType.Double or KnownManagedType.Single or KnownManagedType.Int32 or KnownManagedType.JSObject or KnownManagedType.Object))
             {
                 return Unsupported();
             }
 
-            JSTypeResolution element = ResolveLeaf(AsSimple(array.ElementTypeInfo), elementJsType);
+            JSTypeResolution element = ResolveLeaf(AsSimple(arrayTypeInfo.ElementTypeInfo), elementJsType);
             if (element.Node is not JSSimpleNode elementSimple)
             {
                 // an annotation that does not fit the element is unsupported; the element on its own can ask for one
                 return elementJsType == JSTypeFlags.Missing ? element : Unsupported();
             }
-            return new JSArrayNode(elementSimple, array.FullTypeName);
+            return new JSArrayNode(elementSimple, arrayTypeInfo.FullTypeName);
         }
 
         // Resolves a Span or an ArraySegment. Its annotation, MemoryView, has no argument, so the element type is checked and not resolved:
@@ -158,13 +158,13 @@ namespace Microsoft.Interop.JavaScript
         // Resolves a Task with the rules for its result: the annotation Promise<T> names the JS type of the result, and the result needs one where it would on its own.
         // A Task without a result takes Promise<Void>, or no annotation.
         // A Task whose result nests, an array or a delegate, needs the annotation at every level and fails with the reason of its result.
-        private static JSTypeResolution ResolveTask(JSTaskTypeInfo task, JSTypeArgument annotation)
+        private static JSTypeResolution ResolveTask(JSTaskTypeInfo taskTypeInfo, JSTypeAnnotation annotation)
         {
-            bool nested = IsNested(task);
-            JSTypeArgument resultAnnotation;
-            if (annotation.Type == JSTypeFlags.Promise && annotation.Arguments.Length == 1)
+            bool nested = IsNested(taskTypeInfo);
+            JSTypeAnnotation resultAnnotation;
+            if (annotation is JSPromiseAnnotation promiseAnnotation)
             {
-                resultAnnotation = annotation.Arguments[0];
+                resultAnnotation = promiseAnnotation.Result;
             }
             else if (annotation.Type == JSTypeFlags.Missing)
             {
@@ -172,64 +172,64 @@ namespace Microsoft.Interop.JavaScript
                 {
                     return NeedsAnnotation();
                 }
-                resultAnnotation = new JSTypeArgument(JSTypeFlags.Missing, new(ImmutableArray<JSTypeArgument>.Empty));
+                resultAnnotation = new JSSimpleAnnotation(JSTypeFlags.Missing);
             }
             else
             {
                 return nested ? Unsupported() : FallThrough(annotation.Type);
             }
 
-            if (task.ResultTypeInfo.KnownType == KnownManagedType.Void)
+            if (taskTypeInfo.ResultTypeInfo.KnownType == KnownManagedType.Void)
             {
                 if (resultAnnotation.Type is not (JSTypeFlags.Void or JSTypeFlags.Missing))
                 {
                     return Unsupported();
                 }
-                return new JSTaskNode(null, task.FullTypeName);
+                return new JSTaskNode(null, taskTypeInfo.FullTypeName);
             }
 
-            JSTypeResolution result = ResolveType(task.ResultTypeInfo, resultAnnotation);
+            JSTypeResolution result = ResolveType(taskTypeInfo.ResultTypeInfo, resultAnnotation);
             if (result.Node is not { } resultNode)
             {
                 // an annotation that does not fit a simple result is unsupported; the result on its own can ask for one
                 return nested || resultAnnotation.Type == JSTypeFlags.Missing ? result : Unsupported();
             }
-            return new JSTaskNode(resultNode, task.FullTypeName);
+            return new JSTaskNode(resultNode, taskTypeInfo.FullTypeName);
         }
 
         // Resolves a delegate with the rules for each of its arguments: the annotation Function<T...> names the JS type of each, and an argument needs one where it would on its own.
         // An argument that cannot be bound fails the delegate with the reason of that argument. A delegate with an argument that nests, a Task, also needs the annotation at every level.
-        private static JSTypeResolution ResolveFunction(JSFunctionTypeInfo function, JSTypeArgument annotation)
+        private static JSTypeResolution ResolveFunction(JSFunctionTypeInfo functionTypeInfo, JSTypeAnnotation annotation)
         {
-            bool nested = IsNested(function);
+            bool nested = IsNested(functionTypeInfo);
             if (annotation.Type == JSTypeFlags.Missing)
             {
                 return NeedsAnnotation();
             }
-            if (annotation.Type != JSTypeFlags.Function)
+            if (annotation is not JSFunctionAnnotation functionAnnotation)
             {
                 return nested ? Unsupported() : FallThrough(annotation.Type);
             }
-            if (annotation.Arguments.Length != function.ArgsTypeInfo.Length)
+            if (functionAnnotation.Arguments.Length != functionTypeInfo.ArgsTypeInfo.Length)
             {
                 return Unsupported();
             }
-            if (function.ArgsTypeInfo.Length > (function.IsAction ? 3 : 4))
+            if (functionTypeInfo.ArgsTypeInfo.Length > (functionTypeInfo.IsAction ? 3 : 4))
             {
                 return Reason(SR.FuncTooManyArgs);
             }
 
-            var arguments = new JSMarshalerTypeNode[function.ArgsTypeInfo.Length];
+            var arguments = new JSMarshalerTypeNode[functionTypeInfo.ArgsTypeInfo.Length];
             for (int i = 0; i < arguments.Length; i++)
             {
-                JSTypeResolution argument = ResolveType(function.ArgsTypeInfo[i], annotation.Arguments[i]);
+                JSTypeResolution argument = ResolveType(functionTypeInfo.ArgsTypeInfo[i], functionAnnotation.Arguments[i]);
                 if (argument.Node is not { } argumentNode)
                 {
                     return argument;
                 }
                 arguments[i] = argumentNode;
             }
-            return new JSDelegateNode(function.IsAction, arguments.ToSequenceEqualImmutableArray(), function.FullTypeName);
+            return new JSDelegateNode(functionTypeInfo.IsAction, arguments.ToSequenceEqualImmutableArray(), functionTypeInfo.FullTypeName);
         }
 
         // The rules for a type that has no children, and for an element, a result or an argument: the JS type that the annotation names, or the default for the type

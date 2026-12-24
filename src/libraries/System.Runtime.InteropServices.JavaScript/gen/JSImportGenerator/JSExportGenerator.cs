@@ -159,7 +159,7 @@ namespace Microsoft.Interop.JavaScript
                 new ReferenceTypeInfo(Constants.ExceptionGlobal, Constants.ExceptionGlobal),
                 JSMarshallingInfo.Create(
                     new JSSimpleTypeInfo(KnownManagedType.Exception, Constants.ExceptionGlobal),
-                    new JSTypeArgument(System.Runtime.InteropServices.JavaScript.JSTypeFlags.Error, new(ImmutableArray<JSTypeArgument>.Empty))))
+                    new JSSimpleAnnotation(System.Runtime.InteropServices.JavaScript.JSTypeFlags.Error)))
             {
                 InstanceIdentifier = Constants.ArgumentException,
                 ManagedIndex = TypePositionInfo.ExceptionIndex,

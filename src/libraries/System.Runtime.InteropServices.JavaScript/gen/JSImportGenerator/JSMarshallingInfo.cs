@@ -19,7 +19,7 @@ namespace Microsoft.Interop.JavaScript
     internal record JSMarshallingInfo(MarshallingInfo Inner, JSTypeResolution Resolution, JSRootShape Shape) : MarshallingInfo
     {
         // The annotation is Missing for a type without a JSMarshalAs attribute.
-        public static JSMarshallingInfo Create(JSTypeInfo typeInfo, JSTypeArgument annotation)
+        public static JSMarshallingInfo Create(JSTypeInfo typeInfo, JSTypeAnnotation annotation)
         {
             return new JSMarshallingInfo(NoMarshallingInfo.Instance, JSTypeResolver.Resolve(typeInfo, annotation), typeInfo switch
             {
@@ -29,7 +29,7 @@ namespace Microsoft.Interop.JavaScript
             });
         }
 
-        public static JSMarshallingInfo CreateMissing(JSTypeInfo typeInfo) => Create(typeInfo, new JSTypeArgument(JSTypeFlags.Missing, new(ImmutableArray<JSTypeArgument>.Empty)));
+        public static JSMarshallingInfo CreateMissing(JSTypeInfo typeInfo) => Create(typeInfo, new JSSimpleAnnotation(JSTypeFlags.Missing));
 
         private SequenceEqualImmutableArray<TypePositionInfo> _elementDependencies = new(ImmutableArray<TypePositionInfo>.Empty);
         public override IEnumerable<TypePositionInfo> ElementDependencies => _elementDependencies;
@@ -40,6 +40,45 @@ namespace Microsoft.Interop.JavaScript
         }
     }
 
-    // One type argument of a JSType: JSType.Promise<JSType.Array<JSType.Number>> has the argument Array, whose argument is Number.
-    internal sealed record JSTypeArgument(JSTypeFlags Type, SequenceEqualImmutableArray<JSTypeArgument> Arguments);
+    // The JSMarshalAs annotation of a parameter or a return value: a tree like the JSType classes it names, one record per shape.
+    // The parser builds the case that matches the class, so a Promise always has its result and an Array its element, and a simple JS type has no children.
+    internal abstract record JSTypeAnnotation
+    {
+        private protected JSTypeAnnotation()
+        {
+        }
+
+        // The JS type that the annotation names. The leaf rules read it for any annotation: a Promise, an Array and a Function name a JS type that no leaf accepts.
+        public abstract JSTypeFlags Type { get; }
+    }
+
+    // A JS type without type arguments: JSType.Number, JSType.String, JSType.MemoryView and so on, and Missing for a type without the attribute.
+    // A Promise, an Array or a Function is never simple, the parser builds the case for it.
+    internal sealed record JSSimpleAnnotation : JSTypeAnnotation
+    {
+        public JSSimpleAnnotation(JSTypeFlags type)
+        {
+            Type = type;
+        }
+
+        public override JSTypeFlags Type { get; }
+    }
+
+    // JSType.Promise<T>: the annotation of the result.
+    internal sealed record JSPromiseAnnotation(JSTypeAnnotation Result) : JSTypeAnnotation
+    {
+        public override JSTypeFlags Type => JSTypeFlags.Promise;
+    }
+
+    // JSType.Array<T>: the JS type of the element. Nothing reads what an element names below its own JS type, so only that is kept.
+    internal sealed record JSArrayAnnotation(JSTypeFlags Element) : JSTypeAnnotation
+    {
+        public override JSTypeFlags Type => JSTypeFlags.Array;
+    }
+
+    // JSType.Function<T...>: the annotations of the arguments and, for a Func, of the result as the last one.
+    internal sealed record JSFunctionAnnotation(SequenceEqualImmutableArray<JSTypeAnnotation> Arguments) : JSTypeAnnotation
+    {
+        public override JSTypeFlags Type => JSTypeFlags.Function;
+    }
 }

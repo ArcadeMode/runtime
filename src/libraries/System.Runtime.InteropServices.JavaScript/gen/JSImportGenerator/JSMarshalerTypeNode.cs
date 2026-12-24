@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Collections.Immutable;
 using System.Runtime.InteropServices.JavaScript;
 
 namespace Microsoft.Interop.JavaScript
@@ -22,46 +21,25 @@ namespace Microsoft.Interop.JavaScript
 
         // The C# type, as the marshalling lambda of a Task or a delegate declares it.
         public string ManagedTypeName { get; }
-
-        // The marshaler types of the element, the result or the arguments, in the order that the JSMarshalerType factory takes them.
-        public abstract ImmutableArray<JSMarshalerTypeNode> Children { get; }
     }
 
     // A type without type arguments, also the element of an array, a view or a nullable: void, discard and the types that have a ToJS and ToManaged overload of their own.
-    internal sealed record JSSimpleNode(MarshalerKind Kind, string ManagedTypeName) : JSMarshalerTypeNode(Kind, ManagedTypeName)
-    {
-        public override ImmutableArray<JSMarshalerTypeNode> Children => [];
-    }
+    internal sealed record JSSimpleNode(MarshalerKind Kind, string ManagedTypeName) : JSMarshalerTypeNode(Kind, ManagedTypeName);
 
     // The generator of the underlying type writes the code: the ToJS and ToManaged overloads for T? have the same names as those for T.
-    internal sealed record JSNullableNode(JSSimpleNode Underlying, string ManagedTypeName) : JSMarshalerTypeNode(MarshalerKind.Nullable, ManagedTypeName)
-    {
-        public override ImmutableArray<JSMarshalerTypeNode> Children => [Underlying];
-    }
+    internal sealed record JSNullableNode(JSSimpleNode Underlying, string ManagedTypeName) : JSMarshalerTypeNode(MarshalerKind.Nullable, ManagedTypeName);
 
-    internal sealed record JSArrayNode(JSSimpleNode Element, string ManagedTypeName) : JSMarshalerTypeNode(MarshalerKind.Array, ManagedTypeName)
-    {
-        public override ImmutableArray<JSMarshalerTypeNode> Children => [Element];
-    }
+    internal sealed record JSArrayNode(JSSimpleNode Element, string ManagedTypeName) : JSMarshalerTypeNode(MarshalerKind.Array, ManagedTypeName);
 
     // A Span or an ArraySegment.
-    internal sealed record JSViewNode(MarshalerKind ViewKind, JSSimpleNode Element, string ManagedTypeName) : JSMarshalerTypeNode(ViewKind, ManagedTypeName)
-    {
-        public override ImmutableArray<JSMarshalerTypeNode> Children => [Element];
-    }
+    internal sealed record JSViewNode(MarshalerKind ViewKind, JSSimpleNode Element, string ManagedTypeName) : JSMarshalerTypeNode(ViewKind, ManagedTypeName);
 
     // The result is null for a Task that has none.
-    internal sealed record JSTaskNode(JSMarshalerTypeNode? Result, string ManagedTypeName) : JSMarshalerTypeNode(MarshalerKind.Task, ManagedTypeName)
-    {
-        public override ImmutableArray<JSMarshalerTypeNode> Children => Result is null ? [] : [Result];
-    }
+    internal sealed record JSTaskNode(JSMarshalerTypeNode? Result, string ManagedTypeName) : JSMarshalerTypeNode(MarshalerKind.Task, ManagedTypeName);
 
     // The arguments of a delegate, and for a Func the result as the last one.
     internal sealed record JSDelegateNode(bool IsAction, SequenceEqualImmutableArray<JSMarshalerTypeNode> Arguments, string ManagedTypeName)
-        : JSMarshalerTypeNode(IsAction ? MarshalerKind.Action : MarshalerKind.Function, ManagedTypeName)
-    {
-        public override ImmutableArray<JSMarshalerTypeNode> Children => Arguments.Array;
-    }
+        : JSMarshalerTypeNode(IsAction ? MarshalerKind.Action : MarshalerKind.Function, ManagedTypeName);
 
     internal enum JSTypeFailureKind
     {
