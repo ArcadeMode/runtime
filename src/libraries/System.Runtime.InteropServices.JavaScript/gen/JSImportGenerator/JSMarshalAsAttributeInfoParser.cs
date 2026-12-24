@@ -25,14 +25,10 @@ namespace Microsoft.Interop.JavaScript
             JSTypeArgument jsType = ParseJSType(attributeData.AttributeClass!.TypeArguments[0]);
             if (jsType.Type == JSTypeFlags.None)
             {
-                return new JSMissingMarshallingInfo(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type));
+                return JSMarshallingInfo.CreateMissing(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type));
             }
 
-            return new JSMarshallingInfo(NoMarshallingInfo.Instance, JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type))
-            {
-                JSType = jsType.Type,
-                JSTypeArguments = jsType.Arguments,
-            };
+            return JSMarshallingInfo.Create(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type), jsType);
         }
 
         // A JS type is one of the classes nested in JSType, such as JSType.Number or JSType.Promise<T>, whose type arguments are JS types again.
