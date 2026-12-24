@@ -464,6 +464,45 @@ namespace JSImportGenerator.Unit.Tests
             }
             """;
 
+        // A method that takes a Span cannot return a Task: the view is only valid during the call and the Task completes later.
+        // The messages are pinned in Fails.ValidateSpanAndTaskMixing.
+        public static readonly string SpanAndTaskMixingToFail = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                internal static partial Task AnnotatedSpan([JSMarshalAs<JSType.MemoryView>] Span<byte> m1);
+
+                [JSImport("DoesNotExist")]
+                internal static partial Task UnannotatedSpan(Span<int> m2);
+
+                [JSImport("DoesNotExist")]
+                internal static partial Task<int> UndescribedSpan(Span<int[]> m3);
+
+                [JSImport("DoesNotExist")]
+                internal static partial Task ByRefSpan([JSMarshalAs<JSType.MemoryView>] ref Span<byte> m4);
+
+                [JSImport("DoesNotExist")]
+                internal static partial Task<int> SpanWithOtherParameter(Span<byte> m5, int other);
+
+                // not mixed: a view that is not a Span, a Span without a Task, and a Task without a Span
+                [JSImport("DoesNotExist")]
+                internal static partial Task<int> SegmentWithTask([JSMarshalAs<JSType.MemoryView>] ArraySegment<byte> m6);
+
+                [JSImport("DoesNotExist")]
+                internal static partial void SpanWithoutTask([JSMarshalAs<JSType.MemoryView>] Span<byte> m7);
+
+                [JSImport("DoesNotExist")]
+                internal static partial Task TaskWithoutSpan(int m8);
+
+                [JSExport]
+                internal static Task ExportedSpan([JSMarshalAs<JSType.MemoryView>] Span<byte> m9) => Task.CompletedTask;
+            }
+            """;
+
         public static readonly string ComposedNestedTypesOutput = """
             using System;
             using System.Runtime.InteropServices.JavaScript;
