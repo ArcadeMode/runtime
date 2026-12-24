@@ -47,7 +47,7 @@ namespace Microsoft.Interop.JavaScript
             return (jsType, namedType.TypeArguments) switch
             {
                 (JSTypeFlags.Promise, [var result]) => new JSPromiseAnnotation(ParseJSType(result)),
-                (JSTypeFlags.Array, [var element]) => new JSArrayAnnotation(ParseJSType(element).Type),
+                (JSTypeFlags.Array, [var element]) => new JSArrayAnnotation(ParseJSType(element)),
                 (JSTypeFlags.Function, var arguments) => new JSFunctionAnnotation(arguments.Select(ParseJSType).ToSequenceEqualImmutableArray()),
                 (JSTypeFlags.Promise or JSTypeFlags.Array, _) => new JSSimpleAnnotation(JSTypeFlags.None),
                 _ => new JSSimpleAnnotation(jsType),

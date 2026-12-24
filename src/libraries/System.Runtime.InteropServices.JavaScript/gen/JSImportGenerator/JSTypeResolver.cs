@@ -54,18 +54,18 @@ namespace Microsoft.Interop.JavaScript
             return new JSNullableNode(underlyingNode, nullableTypeInfo.FullTypeName);
         }
 
-        // Resolves an array with the rules for its element: the annotation Array<T> names the JS type of the element,
+        // Resolves an array with the rules for its element: the annotation Array<T> is the annotation of the element,
         // and the element needs one where it would on its own. Only some element types have an array.
         private static JSTypeResolution ResolveArray(JSArrayTypeInfo arrayTypeInfo, JSTypeAnnotation annotation)
         {
-            JSTypeFlags elementJsType;
+            JSTypeAnnotation elementAnnotation;
             if (annotation is JSArrayAnnotation arrayAnnotation)
             {
-                elementJsType = arrayAnnotation.Element;
+                elementAnnotation = arrayAnnotation.Element;
             }
             else if (annotation.Type == JSTypeFlags.Missing)
             {
-                elementJsType = JSTypeFlags.Missing;
+                elementAnnotation = annotation;
             }
             else
             {
@@ -78,7 +78,7 @@ namespace Microsoft.Interop.JavaScript
                 return FailUnsupported();
             }
 
-            JSTypeResolution element = Resolve(arrayTypeInfo.ElementTypeInfo, new JSSimpleAnnotation(elementJsType));
+            JSTypeResolution element = Resolve(arrayTypeInfo.ElementTypeInfo, elementAnnotation);
             if (element.Node is not JSSimpleNode elementNode)
             {
                 return element;

@@ -70,8 +70,8 @@ namespace Microsoft.Interop.JavaScript
         public override JSTypeFlags Type => JSTypeFlags.Promise;
     }
 
-    // JSType.Array<T>: the JS type of the element. Nothing reads what an element names below its own JS type, so only that is kept.
-    internal sealed record JSArrayAnnotation(JSTypeFlags Element) : JSTypeAnnotation
+    // JSType.Array<T>: the annotation of the element.
+    internal sealed record JSArrayAnnotation(JSTypeAnnotation Element) : JSTypeAnnotation
     {
         public override JSTypeFlags Type => JSTypeFlags.Array;
     }
