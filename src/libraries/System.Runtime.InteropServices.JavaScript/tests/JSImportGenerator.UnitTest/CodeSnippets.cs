@@ -493,7 +493,7 @@ namespace JSImportGenerator.Unit.Tests
                 internal static partial Task ByRefSpan([JSMarshalAs<JSType.MemoryView>] ref Span<byte> m4);
 
                 [JSImport("DoesNotExist")]
-                internal static partial Task<int> SpanWithOtherParameter(Span<byte> m5, int other);
+                internal static partial Task<int> SpanWithOtherParameter([JSMarshalAs<JSType.MemoryView>] Span<byte> m5, int other);
 
                 // not mixed: a view that is not a Span, a Span without a Task, and a Task without a Span
                 [JSImport("DoesNotExist")]

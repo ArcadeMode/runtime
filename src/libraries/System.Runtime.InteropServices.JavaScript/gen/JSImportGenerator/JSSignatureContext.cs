@@ -46,6 +46,21 @@ namespace Microsoft.Interop.JavaScript
                 ImmutableArray.Create<ITypeBasedMarshallingInfoProvider>(new FallbackJSMarshallingInfoProvider()));
             SignatureContext sigContext = SignatureContext.Create(method, jsMarshallingAttributeParser, env, new CodeEmitOptions(SkipInit: true), typeof(JSImportGenerator).Assembly);
 
+            // the parser saw one parameter at a time; from here on every element is resolved
+            JSSignatureResolution resolution = JSSignatureResolver.Resolve(sigContext.ElementTypeInformation);
+            sigContext = sigContext with { ElementTypeInformation = resolution.Elements.Array };
+            if (resolution.Failure is { } failure)
+            {
+                diagnostics.ReportGeneratorDiagnostics([new GeneratorDiagnostic.NotSupported(sigContext.ElementTypeInformation[failure.ElementIndex])
+                {
+                    NotSupportedDetails = failure.Kind switch
+                    {
+                        JSSignatureResolutionFailureKind.SpanAndTask => SR.SpanAndTaskNotSupported,
+                        _ => throw new UnreachableException(),
+                    },
+                }]);
+            }
+
             string stubTypeFullName = method.ContainingType.ToDisplayString(TypeContainingTypesAndNamespacesStyle);
 
             // there could be multiple method signatures with the same name, get unique signature name

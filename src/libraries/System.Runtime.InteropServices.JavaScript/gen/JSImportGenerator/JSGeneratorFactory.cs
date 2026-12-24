@@ -47,9 +47,13 @@ namespace Microsoft.Interop.JavaScript
 
         private static JSTypeResolution Resolve(TypePositionInfo info)
         {
-            return info.MarshallingAttributeInfo is JSMarshallingInfo jsMarshalingInfo
-                ? jsMarshalingInfo.Resolution
-                : new JSTypeResolutionFailure(JSTypeResolutionFailureKind.Unsupported);
+            return info.MarshallingAttributeInfo switch
+            {
+                JSMarshallingInfo jsMarshalingInfo => jsMarshalingInfo.Resolution,
+                // the signature resolver replaces it before anything is generated
+                JSUnresolvedMarshallingInfo => throw new UnreachableException(),
+                _ => new JSTypeResolutionFailure(JSTypeResolutionFailureKind.Unsupported),
+            };
         }
 
         private static string? FailureMessage(TypePositionInfo info, JSTypeResolutionFailure failure)

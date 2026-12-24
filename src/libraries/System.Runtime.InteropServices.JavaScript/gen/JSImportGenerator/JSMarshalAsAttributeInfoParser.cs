@@ -25,10 +25,10 @@ namespace Microsoft.Interop.JavaScript
             JSTypeAnnotation annotation = ParseJSType(attributeData.AttributeClass!.TypeArguments[0]);
             if (annotation.Type == JSTypeFlags.None)
             {
-                return JSMarshallingInfo.CreateMissing(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type));
+                return JSUnresolvedMarshallingInfo.CreateMissing(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type));
             }
 
-            return JSMarshallingInfo.Create(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type), annotation);
+            return new JSUnresolvedMarshallingInfo(JSTypeInfo.CreateJSTypeInfoForTypeSymbol(type), annotation);
         }
 
         // A JS type is one of the classes nested in JSType, such as JSType.Number or JSType.Promise<T>, whose type arguments are JS types again.
