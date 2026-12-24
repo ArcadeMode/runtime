@@ -49,20 +49,17 @@ namespace Microsoft.Interop.JavaScript
         // A type without type arguments, or one that is not described and is taken as such.
         private static bool HasNoTypeArguments(JSTypeInfo typeInfo) => typeInfo is JSSimpleTypeInfo || !IsDescribed(typeInfo);
 
-        // The type as the rules for a type without type arguments see it: itself if it is simple, and no known type if it is not described.
-        private static JSTypeInfo AsSimple(JSTypeInfo typeInfo) => typeInfo is JSSimpleTypeInfo ? typeInfo : new JSInvalidTypeInfo();
-
         private static JSTypeResolution ResolveType(JSTypeInfo typeInfo, JSTypeAnnotation annotation)
         {
-            // a child that is not described is unsupported, with the rules for a type that no row takes
+            // a type that is not described has no JS type that an annotation could fit
             if (!IsDescribed(typeInfo))
             {
-                return ResolveLeaf(AsSimple(typeInfo), annotation.Type);
+                return FailBadAnnotation(annotation.Type);
             }
 
             return typeInfo switch
             {
-                JSSimpleTypeInfo => ResolveLeaf(typeInfo, annotation.Type),
+                JSSimpleTypeInfo simpleTypeInfo => ResolveSimple(simpleTypeInfo, annotation.Type),
                 JSNullableTypeInfo nullableTypeInfo => ResolveNullable(nullableTypeInfo, annotation.Type),
                 JSArrayTypeInfo arrayTypeInfo => ResolveArray(arrayTypeInfo, annotation),
                 JSArraySegmentTypeInfo segmentTypeInfo => ResolveView(MarshalerKind.ArraySegment, segmentTypeInfo.ElementTypeInfo, segmentTypeInfo.FullTypeName, annotation.Type),
@@ -81,18 +78,23 @@ namespace Microsoft.Interop.JavaScript
         // Resolves a Nullable<T> with the rules for T: the annotation names the JS type of T, and T needs one where it would on its own.
         private static JSTypeResolution ResolveNullable(JSNullableTypeInfo nullableTypeInfo, JSTypeFlags jsType)
         {
-            // the rules for T would say that Discard is only for void; a nullableTypeInfo has always been unsupported with it
+            // the rules for T would say that Discard is only for void; a nullable has always been unsupported with it
             if (jsType is JSTypeFlags.Discard or JSTypeFlags.DiscardNoWait)
             {
-                return Unsupported();
+                return FailUnsupported();
             }
 
-            JSTypeResolution underlying = ResolveLeaf(AsSimple(nullableTypeInfo.ResultTypeInfo), jsType);
-            if (underlying.Node is not JSSimpleNode simple)
+            if (nullableTypeInfo.ResultTypeInfo is not JSSimpleTypeInfo simpleTypeInfo)
+            {
+                return FailUnsupported();
+            }
+
+            JSTypeResolution underlying = ResolveSimple(simpleTypeInfo, jsType);
+            if (underlying.Node is not JSSimpleNode underlyingNode)
             {
                 return underlying;
             }
-            return new JSNullableNode(simple, nullableTypeInfo.FullTypeName);
+            return new JSNullableNode(underlyingNode, nullableTypeInfo.FullTypeName);
         }
 
         // Resolves an array with the rules for its element: the annotation Array<T> names the JS type of the element,
@@ -110,19 +112,19 @@ namespace Microsoft.Interop.JavaScript
             }
             else
             {
-                return FallThrough(annotation.Type);
+                return FailBadAnnotation(annotation.Type);
             }
 
-            if (AsSimple(arrayTypeInfo.ElementTypeInfo).KnownType is not (KnownManagedType.Byte or KnownManagedType.String or KnownManagedType.Double or KnownManagedType.Single or KnownManagedType.Int32 or KnownManagedType.JSObject or KnownManagedType.Object))
+            if (arrayTypeInfo.ElementTypeInfo is not JSSimpleTypeInfo simpleTypeInfo || simpleTypeInfo.KnownType is not (KnownManagedType.Byte or KnownManagedType.String or KnownManagedType.Double or KnownManagedType.Single or KnownManagedType.Int32 or KnownManagedType.JSObject or KnownManagedType.Object))
             {
-                return Unsupported();
+                return FailUnsupported();
             }
 
-            JSTypeResolution element = ResolveLeaf(AsSimple(arrayTypeInfo.ElementTypeInfo), elementJsType);
+            JSTypeResolution element = ResolveSimple(simpleTypeInfo, elementJsType);
             if (element.Node is not JSSimpleNode elementSimple)
             {
                 // an annotation that does not fit the element is unsupported; the element on its own can ask for one
-                return elementJsType == JSTypeFlags.Missing ? element : Unsupported();
+                return elementJsType == JSTypeFlags.Missing ? element : FailUnsupported();
             }
             return new JSArrayNode(elementSimple, arrayTypeInfo.FullTypeName);
         }
@@ -131,7 +133,8 @@ namespace Microsoft.Interop.JavaScript
         // only some element types have a view, and the view needs an annotation.
         private static JSTypeResolution ResolveView(MarshalerKind viewKind, JSTypeInfo elementTypeInfo, string managedTypeName, JSTypeFlags jsType)
         {
-            MarshalerKind? elementKind = AsSimple(elementTypeInfo).KnownType switch
+            KnownManagedType? elementType = (elementTypeInfo as JSSimpleTypeInfo)?.KnownType;
+            MarshalerKind? elementKind = elementType switch
             {
                 KnownManagedType.Byte => MarshalerKind.Byte,
                 KnownManagedType.Int32 => MarshalerKind.Int32,
@@ -144,15 +147,15 @@ namespace Microsoft.Interop.JavaScript
             {
                 if (elementKind is not MarshalerKind element)
                 {
-                    return Unsupported();
+                    return FailUnsupported();
                 }
                 return new JSViewNode(viewKind, new JSSimpleNode(element, elementTypeInfo.FullTypeName), managedTypeName);
             }
             if (jsType == JSTypeFlags.Missing && elementKind is not null)
             {
-                return NeedsAnnotation();
+                return FailNeedsAnnotation();
             }
-            return FallThrough(jsType);
+            return FailBadAnnotation(jsType);
         }
 
         // Resolves a Task with the rules for its result: the annotation Promise<T> names the JS type of the result, and the result needs one where it would on its own.
@@ -170,20 +173,20 @@ namespace Microsoft.Interop.JavaScript
             {
                 if (nested)
                 {
-                    return NeedsAnnotation();
+                    return FailNeedsAnnotation();
                 }
                 resultAnnotation = new JSSimpleAnnotation(JSTypeFlags.Missing);
             }
             else
             {
-                return nested ? Unsupported() : FallThrough(annotation.Type);
+                return nested ? FailUnsupported() : FailBadAnnotation(annotation.Type);
             }
 
             if (taskTypeInfo.ResultTypeInfo.KnownType == KnownManagedType.Void)
             {
                 if (resultAnnotation.Type is not (JSTypeFlags.Void or JSTypeFlags.Missing))
                 {
-                    return Unsupported();
+                    return FailUnsupported();
                 }
                 return new JSTaskNode(null, taskTypeInfo.FullTypeName);
             }
@@ -192,7 +195,7 @@ namespace Microsoft.Interop.JavaScript
             if (result.Node is not { } resultNode)
             {
                 // an annotation that does not fit a simple result is unsupported; the result on its own can ask for one
-                return nested || resultAnnotation.Type == JSTypeFlags.Missing ? result : Unsupported();
+                return nested || resultAnnotation.Type == JSTypeFlags.Missing ? result : FailUnsupported();
             }
             return new JSTaskNode(resultNode, taskTypeInfo.FullTypeName);
         }
@@ -204,19 +207,19 @@ namespace Microsoft.Interop.JavaScript
             bool nested = IsNested(functionTypeInfo);
             if (annotation.Type == JSTypeFlags.Missing)
             {
-                return NeedsAnnotation();
+                return FailNeedsAnnotation();
             }
             if (annotation is not JSFunctionAnnotation functionAnnotation)
             {
-                return nested ? Unsupported() : FallThrough(annotation.Type);
+                return nested ? FailUnsupported() : FailBadAnnotation(annotation.Type);
             }
             if (functionAnnotation.Arguments.Length != functionTypeInfo.ArgsTypeInfo.Length)
             {
-                return Unsupported();
+                return FailUnsupported();
             }
             if (functionTypeInfo.ArgsTypeInfo.Length > (functionTypeInfo.IsAction ? 3 : 4))
             {
-                return Reason(SR.FuncTooManyArgs);
+                return FailWithReason(SR.FuncTooManyArgs);
             }
 
             var arguments = new JSMarshalerTypeNode[functionTypeInfo.ArgsTypeInfo.Length];
@@ -232,63 +235,57 @@ namespace Microsoft.Interop.JavaScript
             return new JSDelegateNode(functionTypeInfo.IsAction, arguments.ToSequenceEqualImmutableArray(), functionTypeInfo.FullTypeName);
         }
 
-        // The rules for a type that has no children, and for an element, a result or an argument: the JS type that the annotation names, or the default for the type
-        // where it has one, and where it has not, the request to annotate it.
-        private static JSTypeResolution ResolveLeaf(JSTypeInfo leaf, JSTypeFlags jsType)
+        // The rules for a simple type, also for an element, a result or an argument: the JS type that the annotation names, or the default for the type
+        // where it has one, and where it has not, the request to annotate it. Each row names the marshaler kind of the simple type.
+        private static JSTypeResolution ResolveSimple(JSSimpleTypeInfo simpleTypeInfo, JSTypeFlags jsType)
         {
-            return (leaf.KnownType, jsType) switch
+            string name = simpleTypeInfo.FullTypeName;
+            return (simpleTypeInfo.KnownType, jsType) switch
             {
                 // void
-                (KnownManagedType.Void, JSTypeFlags.Void) => Leaf(leaf, MarshalerKind.Void),
-                (KnownManagedType.Void, JSTypeFlags.None or JSTypeFlags.Discard or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Discard),
-                (KnownManagedType.Void, JSTypeFlags.DiscardNoWait) => Leaf(leaf, MarshalerKind.DiscardNoWait),
+                (KnownManagedType.Void, JSTypeFlags.Void) => new JSSimpleNode(MarshalerKind.Void, name),
+                (KnownManagedType.Void, JSTypeFlags.None or JSTypeFlags.Discard or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Discard, name),
+                (KnownManagedType.Void, JSTypeFlags.DiscardNoWait) => new JSSimpleNode(MarshalerKind.DiscardNoWait, name),
 
                 // primitive, annotated or missing
-                (KnownManagedType.Boolean, JSTypeFlags.Boolean or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Boolean),
-                (KnownManagedType.Byte, JSTypeFlags.Number or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Byte),
-                (KnownManagedType.Char, JSTypeFlags.String or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Char),
-                (KnownManagedType.Int16, JSTypeFlags.Number or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Int16),
-                (KnownManagedType.Int32, JSTypeFlags.Number or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Int32),
-                (KnownManagedType.Single, JSTypeFlags.Number or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Single),
-                (KnownManagedType.Double, JSTypeFlags.Number or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Double),
-                (KnownManagedType.IntPtr, JSTypeFlags.Number or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.IntPtr),
-                (KnownManagedType.Exception, JSTypeFlags.Error or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.Exception),
-                (KnownManagedType.JSObject, JSTypeFlags.Object or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.JSObject),
-                (KnownManagedType.String, JSTypeFlags.String or JSTypeFlags.Missing) => Leaf(leaf, MarshalerKind.String),
+                (KnownManagedType.Boolean, JSTypeFlags.Boolean or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Boolean, name),
+                (KnownManagedType.Byte, JSTypeFlags.Number or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Byte, name),
+                (KnownManagedType.Char, JSTypeFlags.String or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Char, name),
+                (KnownManagedType.Int16, JSTypeFlags.Number or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Int16, name),
+                (KnownManagedType.Int32, JSTypeFlags.Number or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Int32, name),
+                (KnownManagedType.Single, JSTypeFlags.Number or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Single, name),
+                (KnownManagedType.Double, JSTypeFlags.Number or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Double, name),
+                (KnownManagedType.IntPtr, JSTypeFlags.Number or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.IntPtr, name),
+                (KnownManagedType.Exception, JSTypeFlags.Error or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.Exception, name),
+                (KnownManagedType.JSObject, JSTypeFlags.Object or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.JSObject, name),
+                (KnownManagedType.String, JSTypeFlags.String or JSTypeFlags.Missing) => new JSSimpleNode(MarshalerKind.String, name),
 
                 // primitive, annotated only
-                (KnownManagedType.Int64, JSTypeFlags.Number) => Leaf(leaf, MarshalerKind.Int52),
-                (KnownManagedType.Int64, JSTypeFlags.BigInt) => Leaf(leaf, MarshalerKind.BigInt64),
-                (KnownManagedType.DateTime, JSTypeFlags.Date) => Leaf(leaf, MarshalerKind.DateTime),
-                (KnownManagedType.DateTimeOffset, JSTypeFlags.Date) => Leaf(leaf, MarshalerKind.DateTimeOffset),
-                (KnownManagedType.Object, JSTypeFlags.Any) => Leaf(leaf, MarshalerKind.Object),
-                (KnownManagedType.Int64 or KnownManagedType.DateTime or KnownManagedType.DateTimeOffset or KnownManagedType.Object, JSTypeFlags.Missing) => NeedsAnnotation(),
+                (KnownManagedType.Int64, JSTypeFlags.Number) => new JSSimpleNode(MarshalerKind.Int52, name),
+                (KnownManagedType.Int64, JSTypeFlags.BigInt) => new JSSimpleNode(MarshalerKind.BigInt64, name),
+                (KnownManagedType.DateTime, JSTypeFlags.Date) => new JSSimpleNode(MarshalerKind.DateTime, name),
+                (KnownManagedType.DateTimeOffset, JSTypeFlags.Date) => new JSSimpleNode(MarshalerKind.DateTimeOffset, name),
+                (KnownManagedType.Object, JSTypeFlags.Any) => new JSSimpleNode(MarshalerKind.Object, name),
+                (KnownManagedType.Int64 or KnownManagedType.DateTime or KnownManagedType.DateTimeOffset or KnownManagedType.Object, JSTypeFlags.Missing) => FailNeedsAnnotation(),
 
-                // void only JSType on non-void
-                (not KnownManagedType.Void, JSTypeFlags.Discard) => Reason(SR.DiscardOnlyVoid),
-                (not KnownManagedType.Void, JSTypeFlags.DiscardNoWait) => Reason(SR.DiscardNoWaitOnlyVoid),
-
-                _ => Unsupported(),
+                _ => FailBadAnnotation(jsType),
             };
         }
 
-        // What a type with children is told when no rule for the type takes the annotation: Discard is only for void, any other annotation is unsupported.
-        private static JSTypeResolution FallThrough(JSTypeFlags jsType)
+        // The annotation does not fit the type: Discard and DiscardNoWait are only for void, and any other annotation is unsupported for the type.
+        private static JSTypeResolution FailBadAnnotation(JSTypeFlags jsType)
         {
             return jsType switch
             {
-                JSTypeFlags.Discard => Reason(SR.DiscardOnlyVoid),
-                JSTypeFlags.DiscardNoWait => Reason(SR.DiscardNoWaitOnlyVoid),
-                _ => Unsupported(),
+                JSTypeFlags.Discard => FailWithReason(SR.DiscardOnlyVoid),
+                JSTypeFlags.DiscardNoWait => FailWithReason(SR.DiscardNoWaitOnlyVoid),
+                _ => FailUnsupported(),
             };
         }
+        private static JSTypeFailure FailUnsupported() => new(JSTypeFailureKind.Unsupported);
 
-        private static JSSimpleNode Leaf(JSTypeInfo leaf, MarshalerKind kind) => new(kind, leaf.FullTypeName);
+        private static JSTypeFailure FailNeedsAnnotation() => new(JSTypeFailureKind.NeedsAnnotation);
 
-        private static JSTypeFailure Unsupported() => new(JSTypeFailureKind.Unsupported);
-
-        private static JSTypeFailure NeedsAnnotation() => new(JSTypeFailureKind.NeedsAnnotation);
-
-        private static JSTypeFailure Reason(string reason) => new(JSTypeFailureKind.Reason, reason);
+        private static JSTypeFailure FailWithReason(string reason) => new(JSTypeFailureKind.Reason, reason);
     }
 }
