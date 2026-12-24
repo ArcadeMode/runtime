@@ -23,8 +23,8 @@ namespace Microsoft.Interop.JavaScript
         {
             return new JSMarshallingInfo(NoMarshallingInfo.Instance, JSTypeResolver.Resolve(typeInfo, annotation), typeInfo switch
             {
-                JSSpanTypeInfo when JSTypeResolver.IsDescribed(typeInfo) => JSRootShape.Span,
-                JSTaskTypeInfo when JSTypeResolver.IsDescribed(typeInfo) => JSRootShape.Task,
+                JSSpanTypeInfo => JSRootShape.Span,
+                JSTaskTypeInfo => JSRootShape.Task,
                 _ => JSRootShape.Other,
             });
         }
