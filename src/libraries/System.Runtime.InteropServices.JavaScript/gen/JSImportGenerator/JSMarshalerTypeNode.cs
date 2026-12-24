@@ -41,10 +41,8 @@ namespace Microsoft.Interop.JavaScript
     internal sealed record JSDelegateNode(bool IsAction, SequenceEqualImmutableArray<JSMarshalerTypeNode> Arguments, string ManagedTypeName)
         : JSMarshalerTypeNode(IsAction ? MarshalerKind.Action : MarshalerKind.Function, ManagedTypeName);
 
-    internal enum JSTypeFailureKind
+    internal enum JSTypeResolutionFailureKind
     {
-        // The type is not supported, and no reason is given.
-        NoReason,
         // The type of the parameter is not supported, or an annotation does not fit it.
         Unsupported,
         // The type needs a JSMarshalAs annotation.
@@ -54,12 +52,12 @@ namespace Microsoft.Interop.JavaScript
     }
 
     // Why a type could not be resolved. The message names the type of the parameter, which the resolver does not know, so it is written where the parameter is known.
-    internal readonly record struct JSTypeFailure(JSTypeFailureKind Kind, string? Reason = null);
+    internal readonly record struct JSTypeResolutionFailure(JSTypeResolutionFailureKind Kind, string? Reason = null);
 
     // A node, or the failure that says why there is none.
     internal readonly record struct JSTypeResolution
     {
-        private JSTypeResolution(JSMarshalerTypeNode? node, JSTypeFailure failure)
+        private JSTypeResolution(JSMarshalerTypeNode? node, JSTypeResolutionFailure failure)
         {
             Node = node;
             Failure = failure;
@@ -67,10 +65,10 @@ namespace Microsoft.Interop.JavaScript
 
         public JSMarshalerTypeNode? Node { get; }
 
-        public JSTypeFailure Failure { get; }
+        public JSTypeResolutionFailure Failure { get; }
 
         public static implicit operator JSTypeResolution(JSMarshalerTypeNode node) => new(node, default);
 
-        public static implicit operator JSTypeResolution(JSTypeFailure failure) => new(null, failure);
+        public static implicit operator JSTypeResolution(JSTypeResolutionFailure failure) => new(null, failure);
     }
 }

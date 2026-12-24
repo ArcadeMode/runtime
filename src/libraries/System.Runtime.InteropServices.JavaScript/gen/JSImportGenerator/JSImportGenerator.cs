@@ -115,7 +115,7 @@ namespace Microsoft.Interop.JavaScript
 
             TypePositionInfo nativeOnlyParameterTemplate = new TypePositionInfo(
                 SpecialTypeInfo.Void,
-                JSMarshallingInfo.CreateMissing(new JSInvalidTypeInfo()))
+                JSMarshallingInfo.CreateMissing(new JSInvalidTypeInfo("")))
             {
                 ManagedIndex = TypePositionInfo.UnsetIndex,
             };

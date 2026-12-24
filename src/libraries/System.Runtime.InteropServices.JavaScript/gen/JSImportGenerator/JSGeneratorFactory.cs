@@ -49,17 +49,16 @@ namespace Microsoft.Interop.JavaScript
         {
             return info.MarshallingAttributeInfo is JSMarshallingInfo jsMarshalingInfo
                 ? jsMarshalingInfo.Resolution
-                : new JSTypeFailure(JSTypeFailureKind.NoReason);
+                : new JSTypeResolutionFailure(JSTypeResolutionFailureKind.Unsupported);
         }
 
-        private static string? FailureMessage(TypePositionInfo info, JSTypeFailure failure)
+        private static string? FailureMessage(TypePositionInfo info, JSTypeResolutionFailure failure)
         {
             return failure.Kind switch
             {
-                JSTypeFailureKind.NoReason => null,
-                JSTypeFailureKind.Unsupported => SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName),
-                JSTypeFailureKind.NeedsAnnotation => SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName),
-                JSTypeFailureKind.Reason => failure.Reason,
+                JSTypeResolutionFailureKind.Unsupported => SR.Format(SR.TypeNotSupportedName, info.ManagedType.FullTypeName),
+                JSTypeResolutionFailureKind.NeedsAnnotation => SR.Format(SR.UseJSMarshalAsAttribute, info.ManagedType.FullTypeName),
+                JSTypeResolutionFailureKind.Reason => failure.Reason,
                 _ => throw new UnreachableException(),
             };
         }

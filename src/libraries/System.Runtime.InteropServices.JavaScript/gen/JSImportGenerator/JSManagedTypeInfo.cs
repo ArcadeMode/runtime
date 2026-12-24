@@ -97,7 +97,7 @@ namespace Microsoft.Interop.JavaScript
                     // JS Interop generator does not support the marshalling of structs
                     // In case structs were to be allowed for marshalling in the future,
                     // disallow marshalling of structs with the InlineArrayAttribute
-                    return new JSInvalidTypeInfo();
+                    return new JSInvalidTypeInfo(fullTypeName);
             }
         }
     }
@@ -105,8 +105,8 @@ namespace Microsoft.Interop.JavaScript
     // A type that the generator knows by its KnownType.
     internal sealed record JSSimpleTypeInfo(KnownManagedType KnownType, string FullTypeName) : JSTypeInfo(KnownType, FullTypeName);
 
-    // A type that cannot be described, such as a struct, a tuple or a dictionary. It is not a JSSimpleTypeInfo: no known type is hidden behind it.
-    internal sealed record JSInvalidTypeInfo() : JSTypeInfo(KnownManagedType.None, "");
+    // A type that cannot be described, such as a struct, a tuple or a dictionary; its name is for reporting it. It is not a JSSimpleTypeInfo: no known type is hidden behind it.
+    internal sealed record JSInvalidTypeInfo(string FullTypeName) : JSTypeInfo(KnownManagedType.None, FullTypeName);
 
     internal sealed record JSNullableTypeInfo(JSTypeInfo ResultTypeInfo, string FullTypeName) : JSTypeInfo(KnownManagedType.Nullable, FullTypeName);
 
