@@ -161,6 +161,79 @@ namespace JSImportGenerator.Unit.Tests
             }
             """;
 
+        // Methods whose declaration cannot be generated, next to one that can. The messages and locations are pinned in Fails.ValidateInvalidDeclarations.
+        public static readonly string InvalidDeclarationsToFail = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            partial class Basic
+            {
+                static int s_value;
+
+                [JSImport("DoesNotExist")]
+                internal static partial void ImportGeneric<T>(int a1);
+
+                [JSImport("DoesNotExist")]
+                internal partial void ImportInstance(int a1);
+
+                [JSImport("DoesNotExist")]
+                internal static void ImportWithBody(int a1) { }
+
+                [JSImport("DoesNotExist")]
+                internal static partial ref int ImportRefReturn(int a1);
+
+                [JSImport("DoesNotExist")]
+                internal static partial ref readonly int ImportRefReadonlyReturn(int a1);
+
+                [JSImport("DoesNotExist")]
+                internal static partial void ImportValid(int a1);
+
+                [JSExport]
+                internal static void ExportGeneric<T>(int e1) { }
+
+                [JSExport]
+                internal void ExportInstance(int e1) { }
+
+                [JSExport]
+                internal static partial void ExportPartial(int e1);
+
+                [JSExport]
+                internal static ref int ExportRefReturn(int e1) => ref s_value;
+
+                [JSExport]
+                internal static void ExportValid(int e1) { }
+
+                // an invalid declaration and a parameter that cannot be marshalled
+                [JSImport("DoesNotExist")]
+                internal static partial void ImportGenericAndLong<T>(long a1);
+
+                partial class Inner
+                {
+                    [JSImport("DoesNotExist")]
+                    internal static partial void ImportInNestedPartial(int a1);
+                }
+            }
+
+            class NotPartial
+            {
+                [JSImport("DoesNotExist")]
+                internal static partial void ImportInNotPartial(int a1);
+
+                [JSExport]
+                internal static void ExportInNotPartial(int e1) { }
+            }
+
+            partial class OuterOfNotPartial
+            {
+                class NotPartialInner
+                {
+                    [JSImport("DoesNotExist")]
+                    internal static partial void ImportInNotPartialInner(int a1);
+                }
+            }
+            """;
+
         public static readonly string AllUnsupported = """
             //AllUnsupported
             using System;

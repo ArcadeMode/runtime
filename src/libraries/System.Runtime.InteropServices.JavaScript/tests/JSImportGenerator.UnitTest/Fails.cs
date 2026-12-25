@@ -302,6 +302,65 @@ namespace JSImportGenerator.Unit.Tests
         }
 
         [Fact]
+        public async Task ValidateInvalidDeclarations()
+        {
+            Compilation comp = TestUtils.CreateCompilation(CodeSnippets.InvalidDeclarationsToFail, allowUnsafe: true);
+            // the compiler objects to the partial methods in classes that are not partial, and to a partial method without an implementation
+            TestUtils.AssertPreSourceGeneratorCompilation(comp, "CS0751", "CS0260", "CS0759");
+
+            // the generators skip a method whose declaration is invalid and generate the rest
+            Compilation newComp = TestUtils.RunGenerators(comp, out ImmutableArray<Diagnostic> generatorDiags,
+                new Microsoft.Interop.JavaScript.JSImportGenerator(),
+                new Microsoft.Interop.JavaScript.JSExportGenerator());
+            Assert.Empty(generatorDiags);
+            string generated = string.Join("\n", newComp.SyntaxTrees.Skip(comp.SyntaxTrees.Count()).Select(static tree => tree.ToString()));
+            Assert.Contains("ImportValid", generated);
+            Assert.Contains("ExportValid", generated);
+            Assert.Contains("ImportInNestedPartial", generated);
+            Assert.DoesNotContain("ImportGeneric", generated);
+            Assert.DoesNotContain("ImportInstance", generated);
+            Assert.DoesNotContain("ImportWithBody", generated);
+            Assert.DoesNotContain("RefReturn", generated);
+            Assert.DoesNotContain("RefReadonlyReturn", generated);
+            Assert.DoesNotContain("ExportGeneric", generated);
+            Assert.DoesNotContain("ExportInstance", generated);
+            Assert.DoesNotContain("ExportPartial", generated);
+            Assert.DoesNotContain("InNotPartial", generated);
+
+            // the analyzer reports each of them once, on the identifier of the method
+            ImmutableArray<Diagnostic> analyzerDiags = await RunAnalyzerAsync(comp);
+            string[] actual = analyzerDiags
+                .Select(static diagnostic => $"{diagnostic.Id} {diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)}: {diagnostic.GetMessage()}")
+                .Order()
+                .ToArray();
+            const string MoreInfo = "For more information see https://aka.ms/dotnet-wasm-jsinterop";
+            const string ImportShape = "should be 'static', 'partial', and non-generic when marked with 'JSImportAttribute'.";
+            const string ExportShape = "should be 'static', non-partial and non-generic when marked with 'JSExportAttribute'.";
+            string Ignored(string method) => $"JavaScript interop source generation will ignore method '{method}'. {MoreInfo}";
+            string RefReturn(string method) => $"The specified 'ref return' configuration for the return value of method '{method}' is not supported by source-generated JavaScript interop. {MoreInfo}";
+            string NotPartial(string method, string type) => $"Method '{method}' is contained in a type '{type}' that is not marked 'partial'. {Ignored(method)}";
+            // each declaration is reported once and alone: a parameter that would need an annotation (ImportGenericAndLong) is not reported next to it
+            string[] expected =
+            [
+                $"SYSLIB1070 ImportGeneric: Method 'ImportGeneric' {ImportShape} {Ignored("ImportGeneric")}",
+                $"SYSLIB1070 ImportGenericAndLong: Method 'ImportGenericAndLong' {ImportShape} {Ignored("ImportGenericAndLong")}",
+                $"SYSLIB1070 ImportInNotPartial: {NotPartial("ImportInNotPartial", "NotPartial")}",
+                $"SYSLIB1070 ImportInNotPartialInner: {NotPartial("ImportInNotPartialInner", "NotPartialInner")}",
+                $"SYSLIB1070 ImportInstance: Method 'ImportInstance' {ImportShape} {Ignored("ImportInstance")}",
+                $"SYSLIB1070 ImportWithBody: Method 'ImportWithBody' {ImportShape} {Ignored("ImportWithBody")}",
+                $"SYSLIB1071 ExportGeneric: Method 'ExportGeneric' {ExportShape} {Ignored("ExportGeneric")}",
+                $"SYSLIB1071 ExportInNotPartial: {NotPartial("ExportInNotPartial", "NotPartial")}",
+                $"SYSLIB1071 ExportInstance: Method 'ExportInstance' {ExportShape} {Ignored("ExportInstance")}",
+                $"SYSLIB1071 ExportPartial: Method 'ExportPartial' {ExportShape} {Ignored("ExportPartial")}",
+                // a ref return is part of the declaration too
+                $"SYSLIB1073 ExportRefReturn: {RefReturn("Basic.ExportRefReturn(int)")}",
+                $"SYSLIB1073 ImportRefReadonlyReturn: {RefReturn("Basic.ImportRefReadonlyReturn(int)")}",
+                $"SYSLIB1073 ImportRefReturn: {RefReturn("Basic.ImportRefReturn(int)")}",
+            ];
+            Assert.Equal(expected, actual);
+        }
+
+        [Fact]
         public async Task ValidateSpanAndTaskMixing()
         {
             Compilation comp = TestUtils.CreateCompilation(CodeSnippets.SpanAndTaskMixingToFail, allowUnsafe: true);
