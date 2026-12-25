@@ -10,23 +10,23 @@ namespace Microsoft.Interop.JavaScript
     // Resolves a method as a whole: its declaration, and its elements (the parameters and the return value), which it resolves with the type resolver.
     // Every rule that decides whether a method can be generated is applied here, and each failure is reported: none stops the others from being found.
     // The failure of an element stays with the element.
-    internal static class JSDeclarationResolver
+    internal static class JSMethodResolver
     {
-        public static JSDeclarationResolution Resolve(JSMethodDeclaration declaration, ImmutableArray<TypePositionInfo> elements)
+        public static JSMethodResolution Resolve(JSMethodDeclaration declaration, ImmutableArray<TypePositionInfo> elements)
         {
             ImmutableArray<TypePositionInfo> resolved = ImmutableArray.CreateRange(elements, ResolveElement);
-            ImmutableArray<JSDeclarationResolutionFailure> failures = FindDeclarationFailures(declaration);
+            ImmutableArray<JSMethodResolutionFailure> failures = FindDeclarationFailures(declaration);
             if (FindSpanAndTaskFailure(resolved) is { } spanAndTask)
             {
                 failures = failures.Add(spanAndTask);
             }
-            return new JSDeclarationResolution(resolved.ToSequenceEqual(), failures.ToSequenceEqual());
+            return new JSMethodResolution(resolved.ToSequenceEqual(), failures.ToSequenceEqual());
         }
 
         // The rules about the declaration of the method, and not about its types.
-        private static ImmutableArray<JSDeclarationResolutionFailure> FindDeclarationFailures(JSMethodDeclaration declaration)
+        private static ImmutableArray<JSMethodResolutionFailure> FindDeclarationFailures(JSMethodDeclaration declaration)
         {
-            ImmutableArray<JSDeclarationResolutionFailure>.Builder failures = ImmutableArray.CreateBuilder<JSDeclarationResolutionFailure>();
+            ImmutableArray<JSMethodResolutionFailure>.Builder failures = ImmutableArray.CreateBuilder<JSMethodResolutionFailure>();
 
             // JSImport has no body and is partial, JSExport has a body and is not
             if (declaration.IsGeneric
@@ -34,15 +34,15 @@ namespace Microsoft.Interop.JavaScript
                 || !declaration.IsStatic
                 || declaration.IsPartial == declaration.IsExport)
             {
-                failures.Add(new JSDeclarationResolutionFailure(JSDeclarationResolutionFailureKind.InvalidShape));
+                failures.Add(new JSMethodResolutionFailure(JSMethodResolutionFailureKind.InvalidShape));
             }
             if (declaration.NonPartialContainingType is not null)
             {
-                failures.Add(new JSDeclarationResolutionFailure(JSDeclarationResolutionFailureKind.ContainingTypeNotPartial));
+                failures.Add(new JSMethodResolutionFailure(JSMethodResolutionFailureKind.ContainingTypeNotPartial));
             }
             if (declaration.ReturnsByRef)
             {
-                failures.Add(new JSDeclarationResolutionFailure(JSDeclarationResolutionFailureKind.RefReturn));
+                failures.Add(new JSMethodResolutionFailure(JSMethodResolutionFailureKind.RefReturn));
             }
             return failures.ToImmutable();
         }
@@ -68,7 +68,7 @@ namespace Microsoft.Interop.JavaScript
         }
 
         // A Span and a Task are only a conflict where both resolve; an element that cannot be marshaled is reported for that.
-        private static JSDeclarationResolutionFailure? FindSpanAndTaskFailure(ImmutableArray<TypePositionInfo> elements)
+        private static JSMethodResolutionFailure? FindSpanAndTaskFailure(ImmutableArray<TypePositionInfo> elements)
         {
             bool hasSpan = false;
             TypePositionInfo? taskReturn = null;
@@ -85,7 +85,7 @@ namespace Microsoft.Interop.JavaScript
                 }
             }
 
-            return hasSpan && taskReturn is not null ? new JSDeclarationResolutionFailure(JSDeclarationResolutionFailureKind.SpanAndTask, taskReturn) : null;
+            return hasSpan && taskReturn is not null ? new JSMethodResolutionFailure(JSMethodResolutionFailureKind.SpanAndTask, taskReturn) : null;
         }
     }
 }

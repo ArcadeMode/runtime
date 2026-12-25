@@ -3,7 +3,7 @@
 
 namespace Microsoft.Interop.JavaScript
 {
-    internal enum JSDeclarationResolutionFailureKind
+    internal enum JSMethodResolutionFailureKind
     {
         // The method is generic, not static, or has a body or a partial modifier that the attribute does not go with.
         InvalidShape,
@@ -17,13 +17,13 @@ namespace Microsoft.Interop.JavaScript
 
     // Why a method is not supported as a whole, whatever its elements resolve to.
     // The element is the one that the diagnostic is about, where it is about an element of the signature.
-    internal readonly record struct JSDeclarationResolutionFailure(JSDeclarationResolutionFailureKind Kind, TypePositionInfo? Element = null)
+    internal readonly record struct JSMethodResolutionFailure(JSMethodResolutionFailureKind Kind, TypePositionInfo? Element = null)
     {
         // The generators generate nothing for these methods: only the analyzer reports them.
-        public bool SkipsGeneration => Kind != JSDeclarationResolutionFailureKind.SpanAndTask;
+        public bool SkipsGeneration => Kind != JSMethodResolutionFailureKind.SpanAndTask;
     }
 
     // The elements of a method, each with the resolution of its own type, and the failures of the method as a whole.
     // A method can have both: an element that needs an annotation next to a Span and a Task, or a generic method that has a ref return.
-    internal readonly record struct JSDeclarationResolution(SequenceEqualImmutableArray<TypePositionInfo> Elements, SequenceEqualImmutableArray<JSDeclarationResolutionFailure> Failures);
+    internal readonly record struct JSMethodResolution(SequenceEqualImmutableArray<TypePositionInfo> Elements, SequenceEqualImmutableArray<JSMethodResolutionFailure> Failures);
 }

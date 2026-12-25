@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Microsoft.Interop.JavaScript
 {
-    // What the declaration of a JSImport or JSExport method says, as plain values: JSDeclarationResolver decides on these whether the method can be generated.
+    // What the declaration of a JSImport or JSExport method says, as plain values: JSMethodResolver decides on these whether the method can be generated.
     internal sealed record JSMethodDeclaration(
         string Name,
         // the name of the method with its type and parameters, as the diagnostic about a ref return writes it

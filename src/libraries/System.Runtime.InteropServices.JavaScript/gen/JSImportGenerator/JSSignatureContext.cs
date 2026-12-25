@@ -49,9 +49,9 @@ namespace Microsoft.Interop.JavaScript
             SignatureContext sigContext = SignatureContext.Create(method, jsMarshallingAttributeParser, env, new CodeEmitOptions(SkipInit: true), typeof(JSImportGenerator).Assembly);
 
             // the parser saw one parameter at a time; from here on every element is resolved, with the declaration of the method in view
-            JSDeclarationResolution resolution = JSDeclarationResolver.Resolve(declaration, sigContext.ElementTypeInformation);
+            JSMethodResolution resolution = JSMethodResolver.Resolve(declaration, sigContext.ElementTypeInformation);
             sigContext = sigContext with { ElementTypeInformation = resolution.Elements.Array };
-            foreach (JSDeclarationResolutionFailure failure in resolution.Failures.Array)
+            foreach (JSMethodResolutionFailure failure in resolution.Failures.Array)
             {
                 ReportFailure(diagnostics, declaration, failure);
             }
@@ -92,27 +92,27 @@ namespace Microsoft.Interop.JavaScript
         }
 
         // Every failure is reported where the declaration says it is: on the identifier of the method, or on the element of a failure about the signature.
-        private static void ReportFailure(GeneratorDiagnosticsBag diagnostics, JSMethodDeclaration declaration, JSDeclarationResolutionFailure failure)
+        private static void ReportFailure(GeneratorDiagnosticsBag diagnostics, JSMethodDeclaration declaration, JSMethodResolutionFailure failure)
         {
             switch (failure.Kind)
             {
-                case JSDeclarationResolutionFailureKind.InvalidShape:
+                case JSMethodResolutionFailureKind.InvalidShape:
                     diagnostics.ReportDiagnostic(DiagnosticInfo.Create(
                         declaration.IsExport ? GeneratorDiagnostics.InvalidExportAttributedMethodSignature : GeneratorDiagnostics.InvalidImportAttributedMethodSignature,
                         declaration.Location,
                         declaration.Name));
                     break;
-                case JSDeclarationResolutionFailureKind.ContainingTypeNotPartial:
+                case JSMethodResolutionFailureKind.ContainingTypeNotPartial:
                     diagnostics.ReportDiagnostic(DiagnosticInfo.Create(
                         declaration.IsExport ? GeneratorDiagnostics.InvalidExportAttributedMethodContainingTypeMissingModifiers : GeneratorDiagnostics.InvalidImportAttributedMethodContainingTypeMissingModifiers,
                         declaration.Location,
                         declaration.Name,
                         declaration.NonPartialContainingType!));
                     break;
-                case JSDeclarationResolutionFailureKind.RefReturn:
+                case JSMethodResolutionFailureKind.RefReturn:
                     diagnostics.ReportDiagnostic(DiagnosticInfo.Create(GeneratorDiagnostics.ReturnConfigurationNotSupported, declaration.Location, "ref return", declaration.DisplayName));
                     break;
-                case JSDeclarationResolutionFailureKind.SpanAndTask:
+                case JSMethodResolutionFailureKind.SpanAndTask:
                     diagnostics.ReportGeneratorDiagnostics([new GeneratorDiagnostic.NotSupported(failure.Element!)
                     {
                         NotSupportedDetails = SR.SpanAndTaskNotSupported,
