@@ -24,8 +24,6 @@ namespace Microsoft.Interop.JavaScript
 
         public virtual bool UsesNativeIdentifier => true;
 
-        // The shared library asks every generator whether it takes the [In] and [Out] attributes of an element. JS interop does not, and
-        // JSMethodResolver has decided that before a generator exists: an element with such an attribute fails there, and no generator is asked about it.
         public ByValueMarshalKindSupport SupportsByValueMarshalKind(ByValueContentsMarshalKind marshalKind, out GeneratorDiagnostic? diagnostic)
         {
             diagnostic = null;
