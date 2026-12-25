@@ -13,14 +13,6 @@ namespace Microsoft.Interop.JavaScript
         public ResolvedGenerator Create(TypePositionInfo info, StubCodeContext context)
         {
             Debug.Assert(context != null);
-            if (!info.IsErrorHandlingPosition && !info.IsManagedReturnPosition && (info.IsByRef || info.ByValueContentsMarshalKind != ByValueContentsMarshalKind.Default))
-            {
-                // out of scope for Net7.0
-                return ResolvedGenerator.NotSupported(info, context, new(info)
-                {
-                    NotSupportedDetails = SR.InOutRefNotSupported
-                });
-            }
 
             if (MarshallerHelpers.GetMarshalDirection(info, context) != MarshalDirection.UnmanagedToManaged && info.ManagedIndex == TypePositionInfo.UnsetIndex)
             {

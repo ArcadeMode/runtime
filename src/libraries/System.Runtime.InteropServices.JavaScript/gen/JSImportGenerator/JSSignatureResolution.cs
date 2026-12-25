@@ -10,7 +10,7 @@ namespace Microsoft.Interop.JavaScript
     }
 
     // Why a signature is not supported as a whole, whatever its elements resolve to. The element is the one that the diagnostic is about.
-    internal readonly record struct JSSignatureResolutionFailure(JSSignatureResolutionFailureKind Kind, int ElementIndex);
+    internal readonly record struct JSSignatureResolutionFailure(JSSignatureResolutionFailureKind Kind, TypePositionInfo Element);
 
     // The elements of a signature, each with the resolution of its own type, and the failure of the signature as a whole.
     // A signature can have both: an element that needs an annotation next to a Span and a Task.

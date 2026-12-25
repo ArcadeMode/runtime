@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices.JavaScript;
 
@@ -18,30 +19,43 @@ namespace Microsoft.Interop.JavaScript
 
         private static TypePositionInfo ResolveElement(TypePositionInfo element)
         {
-            return element.MarshallingAttributeInfo is JSUnresolvedMarshallingInfo unresolved
-                ? element with { MarshallingAttributeInfo = new JSMarshallingInfo(JSTypeResolver.Resolve(unresolved.TypeInfo, unresolved.Annotation)) }
-                : element;
+            if (element.MarshallingAttributeInfo is not JSUnresolvedMarshallingInfo unresolved)
+            {
+                return element;
+            }
+
+            // a rule about where the element is, not about its type: it is decided before the type, and instead of it
+            JSTypeResolution resolution = HasInOutRef(element)
+                ? new JSTypeResolutionFailure(JSTypeResolutionFailureKind.Reason, SR.InOutRefNotSupported)
+                : JSTypeResolver.Resolve(unresolved.TypeInfo, unresolved.Annotation);
+            return element with { MarshallingAttributeInfo = new JSMarshallingInfo(resolution) };
+        }
+
+        // out of scope for Net7.0
+        private static bool HasInOutRef(TypePositionInfo element)
+        {
+            return !element.IsManagedReturnPosition && (element.IsByRef || element.ByValueContentsMarshalKind != ByValueContentsMarshalKind.Default);
         }
 
         // A Span and a Task are only a conflict where both resolve; an element that cannot be marshaled is reported for that.
         private static JSSignatureResolutionFailure? FindFailure(ImmutableArray<TypePositionInfo> elements)
         {
             bool hasSpan = false;
-            int taskReturn = -1;
-            for (int i = 0; i < elements.Length; i++)
+            TypePositionInfo? taskReturn = null;
+            foreach (TypePositionInfo element in elements)
             {
-                if (elements[i].MarshallingAttributeInfo is not JSMarshallingInfo { Resolution.Node: { } node })
+                if (element.MarshallingAttributeInfo is not JSMarshallingInfo { Resolution.Node: { } node })
                 {
                     continue;
                 }
                 hasSpan |= node is JSViewNode { ViewKind: MarshalerKind.Span };
-                if (node is JSTaskNode && elements[i].IsManagedReturnPosition)
+                if (node is JSTaskNode && element.IsManagedReturnPosition)
                 {
-                    taskReturn = i;
+                    taskReturn = element;
                 }
             }
 
-            return hasSpan && taskReturn >= 0 ? new JSSignatureResolutionFailure(JSSignatureResolutionFailureKind.SpanAndTask, taskReturn) : null;
+            return hasSpan && taskReturn is not null ? new JSSignatureResolutionFailure(JSSignatureResolutionFailureKind.SpanAndTask, taskReturn) : null;
         }
     }
 }

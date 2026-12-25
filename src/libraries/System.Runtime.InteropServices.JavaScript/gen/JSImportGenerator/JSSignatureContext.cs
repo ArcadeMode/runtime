@@ -51,7 +51,7 @@ namespace Microsoft.Interop.JavaScript
             sigContext = sigContext with { ElementTypeInformation = resolution.Elements.Array };
             if (resolution.Failure is { } failure)
             {
-                diagnostics.ReportGeneratorDiagnostics([new GeneratorDiagnostic.NotSupported(sigContext.ElementTypeInformation[failure.ElementIndex])
+                diagnostics.ReportGeneratorDiagnostics([new GeneratorDiagnostic.NotSupported(failure.Element)
                 {
                     NotSupportedDetails = failure.Kind switch
                     {

@@ -323,8 +323,7 @@ namespace JSImportGenerator.Unit.Tests
                 $"Please annotate the argument with 'JSMarshalAsAttribute' to specify marshaling of global::System.Span<int>. The generated source will not handle marshalling of parameter 'm2'. {MoreInfo}",
                 // a Span that does not resolve is reported for that, not for the rule: it needs a Task return and a Span that both resolve
                 $"Type global::System.Span<int[]> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'm3'. {MoreInfo}",
-                // the rule does not depend on the in, out and ref modifiers, and the parameter keeps its own diagnostic
-                $"Marshaling 'Span' on method which returns 'Task' is not supported. The generated source will not handle marshalling of the return value of method 'ByRefSpan'. {MoreInfo}",
+                // a Span with a ref modifier is reported for the modifier, like any parameter that has one, and is not a Span for this rule
                 $"Parameters with 'in', 'out' and 'ref' modifiers are not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'm4'. {MoreInfo}",
                 $"Marshaling 'Span' on method which returns 'Task' is not supported. The generated source will not handle marshalling of the return value of method 'SpanWithOtherParameter'. {MoreInfo}",
                 // JSExport has the same rule
