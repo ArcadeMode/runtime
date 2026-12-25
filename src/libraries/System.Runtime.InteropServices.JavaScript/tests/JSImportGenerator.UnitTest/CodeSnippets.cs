@@ -208,6 +208,10 @@ namespace JSImportGenerator.Unit.Tests
                 [JSImport("DoesNotExist")]
                 internal static partial void ImportGenericAndLong<T>(long a1);
 
+                // two things wrong with the declaration
+                [JSImport("DoesNotExist")]
+                internal static partial ref int ImportGenericRefReturn<T>(int a1);
+
                 partial class Inner
                 {
                     [JSImport("DoesNotExist")]

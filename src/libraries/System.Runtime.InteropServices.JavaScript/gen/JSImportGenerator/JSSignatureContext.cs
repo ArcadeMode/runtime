@@ -5,6 +5,7 @@ using System;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 
 using Microsoft.CodeAnalysis;
@@ -29,6 +30,7 @@ namespace Microsoft.Interop.JavaScript
         public SignatureContext SignatureContext { get; private init; }
 
         public static JSSignatureContext Create(
+            JSMethodDeclaration declaration,
             IMethodSymbol method,
             StubEnvironment env,
             GeneratorDiagnosticsBag diagnostics,
@@ -46,19 +48,12 @@ namespace Microsoft.Interop.JavaScript
                 ImmutableArray.Create<ITypeBasedMarshallingInfoProvider>(new FallbackJSMarshallingInfoProvider()));
             SignatureContext sigContext = SignatureContext.Create(method, jsMarshallingAttributeParser, env, new CodeEmitOptions(SkipInit: true), typeof(JSImportGenerator).Assembly);
 
-            // the parser saw one parameter at a time; from here on every element is resolved
-            JSSignatureResolution resolution = JSSignatureResolver.Resolve(sigContext.ElementTypeInformation);
+            // the parser saw one parameter at a time; from here on every element is resolved, with the declaration of the method in view
+            JSDeclarationResolution resolution = JSDeclarationResolver.Resolve(declaration, sigContext.ElementTypeInformation);
             sigContext = sigContext with { ElementTypeInformation = resolution.Elements.Array };
-            if (resolution.Failure is { } failure)
+            foreach (JSDeclarationResolutionFailure failure in resolution.Failures.Array)
             {
-                diagnostics.ReportGeneratorDiagnostics([new GeneratorDiagnostic.NotSupported(failure.Element)
-                {
-                    NotSupportedDetails = failure.Kind switch
-                    {
-                        JSSignatureResolutionFailureKind.SpanAndTask => SR.SpanAndTaskNotSupported,
-                        _ => throw new UnreachableException(),
-                    },
-                }]);
+                ReportFailure(diagnostics, declaration, failure);
             }
 
             string stubTypeFullName = method.ContainingType.ToDisplayString(TypeContainingTypesAndNamespacesStyle);
@@ -92,7 +87,40 @@ namespace Microsoft.Interop.JavaScript
                 BindingName = "__signature_" + method.Name + "_" + typesHashString,
                 WrapperName = "__Wrapper_" + method.Name + "_" + typesHashString,
                 AssemblyName = env.Compilation.AssemblyName,
+                HasInvalidDeclaration = resolution.Failures.Array.Any(static failure => failure.SkipsGeneration),
             };
+        }
+
+        // Every failure is reported where the declaration says it is: on the identifier of the method, or on the element of a failure about the signature.
+        private static void ReportFailure(GeneratorDiagnosticsBag diagnostics, JSMethodDeclaration declaration, JSDeclarationResolutionFailure failure)
+        {
+            switch (failure.Kind)
+            {
+                case JSDeclarationResolutionFailureKind.InvalidShape:
+                    diagnostics.ReportDiagnostic(DiagnosticInfo.Create(
+                        declaration.IsExport ? GeneratorDiagnostics.InvalidExportAttributedMethodSignature : GeneratorDiagnostics.InvalidImportAttributedMethodSignature,
+                        declaration.Location,
+                        declaration.Name));
+                    break;
+                case JSDeclarationResolutionFailureKind.ContainingTypeNotPartial:
+                    diagnostics.ReportDiagnostic(DiagnosticInfo.Create(
+                        declaration.IsExport ? GeneratorDiagnostics.InvalidExportAttributedMethodContainingTypeMissingModifiers : GeneratorDiagnostics.InvalidImportAttributedMethodContainingTypeMissingModifiers,
+                        declaration.Location,
+                        declaration.Name,
+                        declaration.NonPartialContainingType!));
+                    break;
+                case JSDeclarationResolutionFailureKind.RefReturn:
+                    diagnostics.ReportDiagnostic(DiagnosticInfo.Create(GeneratorDiagnostics.ReturnConfigurationNotSupported, declaration.Location, "ref return", declaration.DisplayName));
+                    break;
+                case JSDeclarationResolutionFailureKind.SpanAndTask:
+                    diagnostics.ReportGeneratorDiagnostics([new GeneratorDiagnostic.NotSupported(failure.Element!)
+                    {
+                        NotSupportedDetails = SR.SpanAndTaskNotSupported,
+                    }]);
+                    break;
+                default:
+                    throw new UnreachableException();
+            }
         }
 
         private static string GetFullyQualifiedMethodName(StubEnvironment env, IMethodSymbol method)
@@ -113,6 +141,8 @@ namespace Microsoft.Interop.JavaScript
         public string BindingName { get; init; }
         public string WrapperName { get; init; }
         public string AssemblyName { get; init; }
+        // the generators generate nothing for a method whose declaration is invalid
+        public bool HasInvalidDeclaration { get; init; }
 
         public override int GetHashCode()
         {
