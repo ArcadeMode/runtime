@@ -273,6 +273,35 @@ namespace JSImportGenerator.Unit.Tests
         }
 
         [Fact]
+        public async Task ValidateInOutRefParameters()
+        {
+            Compilation comp = TestUtils.CreateCompilation(CodeSnippets.InOutRefParametersToFail, allowUnsafe: true);
+            TestUtils.AssertPreSourceGeneratorCompilation(comp);
+
+            ImmutableArray<Diagnostic> analyzerDiags = await RunAnalyzerAsync(comp);
+
+            const string MoreInfo = "For more information see https://aka.ms/dotnet-wasm-jsinterop";
+            const string InOutRef = "Parameters with 'in', 'out' and 'ref' modifiers are not supported by source-generated JavaScript interop.";
+            string[] expected =
+            [
+                // the modifier is reported whatever the type is: one that needs an annotation, one that cannot be described, one that is not supported
+                $"{InOutRef} The generated source will not handle marshalling of parameter 'a1'. {MoreInfo}",
+                $"{InOutRef} The generated source will not handle marshalling of parameter 'a2'. {MoreInfo}",
+                $"{InOutRef} The generated source will not handle marshalling of parameter 'a3'. {MoreInfo}",
+                // an [In] or [Out] attribute is a modifier too
+                $"{InOutRef} The generated source will not handle marshalling of parameter 'a4'. {MoreInfo}",
+                $"{InOutRef} The generated source will not handle marshalling of parameter 'a5'. {MoreInfo}",
+                // the other parameters are reported for their own failure
+                $"{InOutRef} The generated source will not handle marshalling of parameter 'b1'. {MoreInfo}",
+                $"Please annotate the argument with 'JSMarshalAsAttribute' to specify marshaling of long. The generated source will not handle marshalling of parameter 'b2'. {MoreInfo}",
+                // JSExport has the same rule
+                $"{InOutRef} The generated source will not handle marshalling of parameter 'e1'. {MoreInfo}",
+                $"Please annotate the argument with 'JSMarshalAsAttribute' to specify marshaling of long. The generated source will not handle marshalling of parameter 'e2'. {MoreInfo}",
+            ];
+            Assert.Equal(expected.Order(), analyzerDiags.Select(static diagnostic => diagnostic.GetMessage()).Order());
+        }
+
+        [Fact]
         public async Task ValidateSpanAndTaskMixing()
         {
             Compilation comp = TestUtils.CreateCompilation(CodeSnippets.SpanAndTaskMixingToFail, allowUnsafe: true);

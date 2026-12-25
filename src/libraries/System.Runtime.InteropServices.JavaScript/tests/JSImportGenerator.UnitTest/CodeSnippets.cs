@@ -137,6 +137,30 @@ namespace JSImportGenerator.Unit.Tests
             }
             """;
 
+        // A parameter with an in, out or ref modifier, or an [In] or [Out] attribute, is not supported, whatever its type is.
+        // The other parameters of the method are reported for their own failure.
+        // The messages are pinned in Fails.ValidateInOutRefParameters.
+        public static readonly string InOutRefParametersToFail = """
+            using System;
+            using System.Runtime.InteropServices;
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            struct SomeStruct { }
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                internal static partial void Hidden(ref long a1, ref SomeStruct a2, out Task<Task<int>> a3, [In] int[] a4, [Out] int[] a5);
+
+                [JSImport("DoesNotExist")]
+                internal static partial void Mixed(ref int b1, long b2, int b3);
+
+                [JSExport]
+                internal static void Exported(ref int e1, long e2) { }
+            }
+            """;
+
         public static readonly string AllUnsupported = """
             //AllUnsupported
             using System;
