@@ -55,7 +55,12 @@ namespace System.Runtime.InteropServices.JavaScript
                 try
                 {
                     GCHandle callback_gc_handle = (GCHandle)arg1.slot.Value.GCHandle.Value;
-                    if (callback_gc_handle.Target is JSHostImplementation.ToManagedCallback callback)
+                    if (callback_gc_handle.Target is JSHostImplementation.DelegateCallback delegateCallback)
+                    {
+                        // arg_2, arg_3, arg_4, argResult are processed by the callback
+                        delegateCallback.Invoke(argumentsBuffer);
+                    }
+                    else if (callback_gc_handle.Target is JSHostImplementation.ToManagedCallback callback)
                     {
                         // arg_2, arg_3, arg_4, argResult are processed by the callback
                         callback(argumentsBuffer);

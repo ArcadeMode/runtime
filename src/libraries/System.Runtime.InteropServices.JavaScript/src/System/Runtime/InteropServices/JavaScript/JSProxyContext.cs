@@ -18,6 +18,9 @@ namespace System.Runtime.InteropServices.JavaScript
         private readonly Dictionary<nint, JSObjectReference> ThreadCsOwnedObjects = new();
         // we use this to maintain identity of GCHandle for a managed object
         private readonly Dictionary<object, nint> ThreadJsOwnedObjects = new(ReferenceEqualityComparer.Instance);
+        // Finds the GCHandle of a delegate that is passed to JS again with the same signature.
+        // The handle itself is owned by ThreadJsOwnedObjects, where its DelegateCallback is the key.
+        private readonly Dictionary<DelegateKey, nint> ThreadJsOwnedDelegates = new();
         // this is similar to GCHandle, but the GCVHandle is allocated on JS side and this keeps the C# proxy alive
         private readonly Dictionary<nint, PromiseHolder> ThreadJsOwnedHolders = new();
         // JSVHandle is like JSHandle, but it's not tracked and allocated by the JS side
@@ -29,6 +32,9 @@ namespace System.Runtime.InteropServices.JavaScript
         // into another thread's context via BindingContextOrMain, concurrently with CallJSExport reading it.
         private readonly Dictionary<int, Action<IntPtr>> JSExportByHandle = new Dictionary<int, Action<IntPtr>>();
         private int NextJSExportHandle = 1;
+
+        // Delegates are compared with Equals, because C# creates a new delegate each time a method name is used as one.
+        private readonly record struct DelegateKey(Delegate Original, ushort SignatureId);
 
         private readonly struct JSObjectReference
         {
@@ -403,6 +409,32 @@ namespace System.Runtime.InteropServices.JavaScript
             }
         }
 
+        // ToJS gives every delegate a new GCHandle, because it does not know the signature. This is called right after it
+        // by code that does. It returns the handle the delegate already has for that signature, or registers the new one.
+        public nint FinishDelegate(nint gcHandle, JSMarshalerType type)
+        {
+#if FEATURE_WASM_MANAGED_THREADS
+            lock (this)
+#endif
+            {
+                GCHandle handle = (GCHandle)gcHandle;
+                if (handle.Target is not DelegateCallback callback)
+                {
+                    return gcHandle;
+                }
+                var key = new DelegateKey(callback.Original, type.SignatureId);
+                if (ThreadJsOwnedDelegates.TryGetValue(key, out nint existing))
+                {
+                    ThreadJsOwnedObjects.Remove(callback);
+                    handle.Free();
+                    return existing;
+                }
+                callback.Type = type;
+                ThreadJsOwnedDelegates.Add(key, gcHandle);
+                return gcHandle;
+            }
+        }
+
         public PromiseHolder CreatePromiseHolder()
         {
 #if FEATURE_WASM_MANAGED_THREADS
@@ -509,6 +541,10 @@ namespace System.Runtime.InteropServices.JavaScript
                         if (!ThreadJsOwnedObjects.Remove(target))
                         {
                             throw new InvalidOperationException("ReleaseJSOwnedObjectByGCHandle expected in ThreadJsOwnedObjects");
+                        }
+                        if (target is DelegateCallback { Type: JSMarshalerType type } callback)
+                        {
+                            ThreadJsOwnedDelegates.Remove(new DelegateKey(callback.Original, type.SignatureId));
                         }
                     }
                     handle.Free();
@@ -689,6 +725,7 @@ namespace System.Runtime.InteropServices.JavaScript
 
                     ThreadCsOwnedObjects.Clear();
                     ThreadJsOwnedObjects.Clear();
+                    ThreadJsOwnedDelegates.Clear();
                     ThreadJsOwnedHolders.Clear();
                     JSVHandleFreeList.Clear();
                     NextJSVHandle = IntPtr.Zero;

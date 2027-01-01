@@ -29,6 +29,8 @@ namespace System.Runtime.InteropServices.JavaScript
         internal readonly JSMarshalerType? _arg1;
         internal readonly JSMarshalerType? _arg2;
         internal readonly JSMarshalerType? _arg3;
+        // True for a delegate and for a Task of one. Calls without them can skip JSMarshalerArgument.FinishDelegate.
+        internal readonly bool HasDelegate;
 
         private JSMarshalerType(ushort signatureId, MarshalerKind kind, JSMarshalerType? result, JSMarshalerType? arg1, JSMarshalerType? arg2, JSMarshalerType? arg3)
         {
@@ -38,6 +40,7 @@ namespace System.Runtime.InteropServices.JavaScript
             _arg1 = arg1;
             _arg2 = arg2;
             _arg3 = arg3;
+            HasDelegate = kind is MarshalerKind.Action or MarshalerKind.Function || (kind == MarshalerKind.Task && result!.HasDelegate);
         }
 
         // The children are signature ids, and 0 is no child. A child's id stands for its whole subtree, so this identifies the whole tree.

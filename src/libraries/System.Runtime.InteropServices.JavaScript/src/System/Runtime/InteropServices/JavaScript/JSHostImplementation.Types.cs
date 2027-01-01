@@ -10,6 +10,15 @@ namespace System.Runtime.InteropServices.JavaScript
     {
         internal delegate void ToManagedCallback(JSMarshalerArgument* arguments_buffer);
 
+        // The target of the GCHandle of a delegate that was passed to JS.
+        internal sealed class DelegateCallback(Delegate original, ToManagedCallback invoke)
+        {
+            public readonly Delegate Original = original;
+            public readonly ToManagedCallback Invoke = invoke;
+            // Set by JSProxyContext.FinishDelegate. Without it, the delegate works but is not found when it is passed again.
+            public JSMarshalerType? Type;
+        }
+
         public sealed class PromiseHolder
         {
             public bool IsDisposed;

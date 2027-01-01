@@ -30,6 +30,8 @@ namespace System.Runtime.InteropServices.JavaScript
         internal int ImportHandle;
         internal bool IsAsync;
         internal bool IsDiscardNoWait;
+        // The types as passed to BindJSFunction, or null when no argument is a delegate or a Task of one.
+        internal JSMarshalerType[]? DelegateTypes;
 #if DEBUG
         internal string? FunctionName;
 #endif
@@ -296,6 +298,11 @@ namespace System.Runtime.InteropServices.JavaScript
             var targetContext = JSProxyContext.MainThreadContext;
 #endif
 
+            if (signature.DelegateTypes != null)
+            {
+                FinishDelegateArguments(targetContext, signature.DelegateTypes, arguments);
+            }
+
             JSHostImplementation.PromiseHolder? preCreatedHolder = null;
             if (signature.IsAsync)
             {
@@ -396,6 +403,18 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         }
 
+        private static void FinishDelegateArguments(JSProxyContext targetContext, JSMarshalerType[] types, Span<JSMarshalerArgument> arguments)
+        {
+            // types[0] is the result
+            for (int i = 1; i < types.Length; i++)
+            {
+                if (types[i].HasDelegate)
+                {
+                    arguments[i + 1].FinishDelegate(targetContext, types[i]);
+                }
+            }
+        }
+
 #if !DEBUG
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
 #endif
@@ -487,6 +506,14 @@ namespace System.Runtime.InteropServices.JavaScript
         internal static JSFunctionBinding BindJSImportImpl(string functionName, string moduleName, ReadOnlySpan<JSMarshalerType> signatures)
         {
             var signature = JSHostImplementation.GetMethodSignature(signatures, functionName, moduleName);
+            for (int i = 1; i < signatures.Length; i++)
+            {
+                if (signatures[i].HasDelegate)
+                {
+                    signature.DelegateTypes = signatures.ToArray();
+                    break;
+                }
+            }
 
 #if !FEATURE_WASM_MANAGED_THREADS
 

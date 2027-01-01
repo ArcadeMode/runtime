@@ -543,6 +543,31 @@ namespace System.Runtime.InteropServices.JavaScript
             value = new FuncJS<T1, T2, T3, TResult>(holder, arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler).InvokeJS;
         }
 
+        private void SetDelegate(MarshalerKind kind, Delegate value, JSHostImplementation.ToManagedCallback invoke)
+        {
+            slot.Kind = kind;
+            var ctx = ToJSContext;
+            // SAFETY: To be audited
+            unsafe
+            {
+                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(new JSHostImplementation.DelegateCallback(value, invoke));
+            }
+        }
+
+        // Called after ToJS by the code that knows the type of this slot, so that the same delegate gets the same JS function again.
+        // Nothing breaks if it is not called, then the delegate gets a new JS function.
+        internal void FinishDelegate(JSProxyContext ctx, JSMarshalerType type)
+        {
+            if (slot.Kind is MarshalerKind.Action or MarshalerKind.Function && type._kind is MarshalerKind.Action or MarshalerKind.Function)
+            {
+                // SAFETY: To be audited
+                unsafe
+                {
+                    slot.Value.GCHandle.Value = ctx.FinishDelegate(slot.Value.GCHandle.Value, type);
+                }
+            }
+        }
+
         /// <summary>
         /// Implementation of the argument marshaling.
         /// It's used by JSImport code generator and should not be used by developers in source code.
@@ -598,13 +623,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 cpy.Invoke(arg1cs);
                 // eventual exception is handled by C# caller
             };
-            slot.Kind = MarshalerKind.Action;
-            var ctx = ToJSContext;
-            // SAFETY: To be audited
-            unsafe
-            {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(cb);
-            }
+            SetDelegate(MarshalerKind.Action, value, cb);
         }
 
         /// <summary>
