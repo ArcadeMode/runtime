@@ -14,6 +14,8 @@ namespace System.Runtime.InteropServices.JavaScript
         internal JSProxyContext ProxyContext;
         // When this is the promise of a pending Task: the type of its result, if that is a delegate.
         internal JSMarshalerType? TaskResultType;
+        // When this is the holder of a JS function: the delegate that C# gets for it.
+        internal Delegate? BoundDelegate;
 
         public SynchronizationContext SynchronizationContext
         {
@@ -56,6 +58,9 @@ namespace System.Runtime.InteropServices.JavaScript
                 ObjectDisposedException.ThrowIf(IsDisposed, this);
             }
         }
+
+        // Returns the delegate that won, in case two threads marshal the same function.
+        internal Delegate BindDelegate(Delegate value) => Interlocked.CompareExchange(ref BoundDelegate, value, null) ?? value;
 
         internal void DisposeImpl(bool skipJsCleanup = false, bool isFinalizing = false)
         {

@@ -15,7 +15,7 @@ import {
     setArgKind, setArgSignatureId, setArgU16, setArgU8, setGcHandle, setJsHandle,
     jsinteropDoc,
 } from "./marshal";
-import { assertNotDisposed, csOwnedJsHandleSymbol, jsOwnedGcHandleSymbol, getJsHandleFromJSObject, allocGcvHandle, setupManagedProxy, boundJsFunctionSymbol, proxyDebugSymbol } from "./gc-handles";
+import { assertNotDisposed, csOwnedJsHandleSymbol, jsOwnedGcHandleSymbol, getJsHandleFromJSObject, allocGcvHandle, setupManagedProxy, proxyDebugSymbol } from "./gc-handles";
 import { fixupPointer } from "./utils";
 import { ArraySegment, ManagedError, ManagedObject, MemoryViewType, PromiseHolder, Span } from "./marshaled-types";
 import { isThenable } from "./cancelable-promise";
@@ -154,11 +154,14 @@ function _marshalNullToCs(arg: JSMarshalerArgument) {
     setArgKind(arg, MarshalerKind.None);
 }
 
-function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConverter?: MarshalerToCs, arg1Converter?: MarshalerToJs, arg2Converter?: MarshalerToJs, arg3Converter?: MarshalerToJs, signatureId?: number): void {
-    dotnetAssert.check(value && value instanceof Function, "Value is not a Function");
+// What C# calls for a JS function with one signature. C# owns it through its JSHandle, and never sees the function itself.
+export class JSFunctionHolder {
+    isDisposed = false;
 
-    // TODO: we could try to cache value -> existing JSHandle
-    const wrapper: any = function delegateWrapper(args: JSMarshalerArguments) {
+    constructor(public readonly value: Function, private resConverter?: MarshalerToCs, private arg1Converter?: MarshalerToJs, private arg2Converter?: MarshalerToJs, private arg3Converter?: MarshalerToJs) {
+    }
+
+    invoke(args: JSMarshalerArguments): void {
         const exc = getArg(args, 0);
         const res = getArg(args, 1);
         const arg1 = getArg(args, 2);
@@ -167,24 +170,25 @@ function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConv
 
         const previousPendingSynchronousCall = jsInteropState.isPendingSynchronousCall;
         try {
-            dotnetAssert.check(!wrapper.isDisposed, "Function is disposed and should not be invoked anymore.");
+            dotnetAssert.check(!this.isDisposed, "Function is disposed and should not be invoked anymore.");
 
             let arg1Js: any = undefined;
             let arg2Js: any = undefined;
             let arg3Js: any = undefined;
-            if (arg1Converter) {
-                arg1Js = arg1Converter(arg1);
+            if (this.arg1Converter) {
+                arg1Js = this.arg1Converter(arg1);
             }
-            if (arg2Converter) {
-                arg2Js = arg2Converter(arg2);
+            if (this.arg2Converter) {
+                arg2Js = this.arg2Converter(arg2);
             }
-            if (arg3Converter) {
-                arg3Js = arg3Converter(arg3);
+            if (this.arg3Converter) {
+                arg3Js = this.arg3Converter(arg3);
             }
             jsInteropState.isPendingSynchronousCall = true; // this is always synchronous call for now
+            const value = this.value; // called without a this
             const resJs = value(arg1Js, arg2Js, arg3Js);
-            if (resConverter) {
-                resConverter(res, resJs);
+            if (this.resConverter) {
+                this.resConverter(res, resJs);
             }
 
         } catch (ex) {
@@ -192,23 +196,36 @@ function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConv
         } finally {
             jsInteropState.isPendingSynchronousCall = previousPendingSynchronousCall;
         }
-    };
-
-    wrapper[boundJsFunctionSymbol] = true;
-    wrapper.isDisposed = false;
-    wrapper.dispose = () => {
-        wrapper.isDisposed = true;
-    };
-    const boundFunctionHandle = getJsHandleFromJSObject(wrapper)!;
-    if (BuildConfiguration === "Debug") {
-        const anyValue = value as any;
-        if (anyValue[proxyDebugSymbol] === undefined) {
-            wrapper[proxyDebugSymbol] = `Proxy of JS Function with JSHandle ${boundFunctionHandle}`;
-        } else {
-            wrapper[proxyDebugSymbol] = anyValue[proxyDebugSymbol];
-        }
     }
-    setJsHandle(arg, boundFunctionHandle);
+
+    dispose(): void {
+        this.isDisposed = true;
+    }
+}
+
+// Finds the holder of a function that is passed to C# again with the same signature, so that C# gets the same JSHandle.
+// The handle is not stored on the function itself: one function can need several, a frozen one can't store it, and a class would inherit it.
+const _functionHolders = new WeakMap<Function, Map<number, JSFunctionHolder>>();
+
+function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConverter?: MarshalerToCs, arg1Converter?: MarshalerToJs, arg2Converter?: MarshalerToJs, arg3Converter?: MarshalerToJs, signatureId?: number): void {
+    dotnetAssert.check(value && value instanceof Function, "Value is not a Function");
+
+    let holders = _functionHolders.get(value);
+    if (!holders) {
+        holders = new Map();
+        _functionHolders.set(value, holders);
+    }
+    let holder = holders.get(signatureId!);
+    if (!holder) {
+        holder = new JSFunctionHolder(value, resConverter, arg1Converter, arg2Converter, arg3Converter);
+        holders.set(signatureId!, holder);
+    }
+
+    const holderHandle = getJsHandleFromJSObject(holder);
+    if (BuildConfiguration === "Debug") {
+        (holder as any)[proxyDebugSymbol] = (value as any)[proxyDebugSymbol] ?? `Proxy of JS Function with JSHandle ${holderHandle}`;
+    }
+    setJsHandle(arg, holderHandle);
     setArgSignatureId(arg, signatureId!);
     setArgKind(arg, MarshalerKind.Function);//TODO or action ?
 }

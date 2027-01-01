@@ -12,7 +12,6 @@ import { useWeakRef, createStrongRef, createWeakRef } from "./weak-ref";
 import { releaseJsOwnedObjectByGcHandle } from "./managed-exports";
 
 export const boundCsFunctionSymbol = Symbol.for("wasm bound_cs_function");
-export const boundJsFunctionSymbol = Symbol.for("wasm bound_js_function");
 export const importedJsFunctionSymbol = Symbol.for("wasm imported_js_function");
 export const proxyDebugSymbol = Symbol.for("wasm proxyDebug");
 export const promiseHolderSymbol = Symbol.for("wasm promise_holder");

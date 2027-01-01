@@ -11,8 +11,8 @@ import { MarshalerKind, MeasuredBlock } from "./types";
 import { getSig, getSignatureArgumentCount, getSignatureFunctionName, getSignatureHandle, getSignatureModuleName, getTypeKind, getSignatureVersion, isReceiverShouldFree, jsInteropState } from "./marshal";
 import { assertJsInterop, assertRuntimeRunning, endMeasure, fixupPointer, startMeasure } from "./utils";
 import { bindArgMarshalToJs } from "./marshal-to-js";
-import { boundJsFunctionSymbol, getJSObjectFromJSHandle, importedJsFunctionSymbol, jsImportWrapperByFnHandle } from "./gc-handles";
-import { bindArgMarshalToCs, marshalThrownToCs } from "./marshal-to-cs";
+import { getJSObjectFromJSHandle, importedJsFunctionSymbol, jsImportWrapperByFnHandle } from "./gc-handles";
+import { bindArgMarshalToCs, JSFunctionHolder, marshalThrownToCs } from "./marshal-to-cs";
 import { wrapAsCancelablePromise } from "./cancelable-promise";
 
 export const importedModulesPromises: Map<string, Promise<any>> = new Map();
@@ -305,10 +305,10 @@ function lookupJsImport(functionName: string, jsModuleName: string | null): Func
 
 export function invokeJSFunction(functionJSHandle: JSHandle, args: JSMarshalerArguments): void {
     assertRuntimeRunning();
-    const boundFn = getJSObjectFromJSHandle(functionJSHandle);
-    dotnetAssert.fastCheck(boundFn && typeof (boundFn) === "function" && boundFn[boundJsFunctionSymbol], () => `Bound function handle expected ${functionJSHandle}`);
+    const holder = getJSObjectFromJSHandle(functionJSHandle);
+    dotnetAssert.fastCheck(holder instanceof JSFunctionHolder, () => `Bound function handle expected ${functionJSHandle}`);
     args = fixupPointer(args, 0);
-    boundFn(args);
+    holder.invoke(args);
 }
 
 export function setProperty(self: any, name: string, value: any): void {

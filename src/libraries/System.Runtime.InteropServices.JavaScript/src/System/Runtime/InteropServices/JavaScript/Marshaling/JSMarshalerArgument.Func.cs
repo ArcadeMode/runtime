@@ -174,6 +174,16 @@ namespace System.Runtime.InteropServices.JavaScript
             }
         }
 
+        // The same function with the same signature has the same JSHandle, so this is the same JSObject, which keeps the delegate.
+        private JSObject GetFunctionHolder()
+        {
+            // SAFETY: To be audited
+            unsafe
+            {
+                return ToManagedContext.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
+            }
+        }
+
         /// <summary>
         /// Implementation of the argument marshaling.
         /// It's used by JSImport code generator and should not be used by developers in source code.
@@ -187,14 +197,8 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
 
-            var ctx = ToManagedContext;
-            JSObject? holder;
-            // SAFETY: To be audited
-            unsafe
-            {
-                holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
-            }
-            value = new ActionJS(holder, JSMarshalerType.FromId(slot.SignatureId)).InvokeJS;
+            JSObject holder = GetFunctionHolder();
+            value = (Action)(holder.BoundDelegate ?? holder.BindDelegate((Action)new ActionJS(holder, JSMarshalerType.FromId(slot.SignatureId)).InvokeJS));
         }
 
         /// <summary>
@@ -212,14 +216,8 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
 
-            var ctx = ToManagedContext;
-            JSObject? holder;
-            // SAFETY: To be audited
-            unsafe
-            {
-                holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
-            }
-            value = new ActionJS<T>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler).InvokeJS;
+            JSObject holder = GetFunctionHolder();
+            value = (Action<T>)(holder.BoundDelegate ?? holder.BindDelegate((Action<T>)new ActionJS<T>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler).InvokeJS));
         }
 
         /// <summary>
@@ -239,14 +237,8 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
 
-            var ctx = ToManagedContext;
-            JSObject? holder;
-            // SAFETY: To be audited
-            unsafe
-            {
-                holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
-            }
-            value = new ActionJS<T1, T2>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler).InvokeJS;
+            JSObject holder = GetFunctionHolder();
+            value = (Action<T1, T2>)(holder.BoundDelegate ?? holder.BindDelegate((Action<T1, T2>)new ActionJS<T1, T2>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler).InvokeJS));
         }
 
         /// <summary>
@@ -268,14 +260,8 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
 
-            var ctx = ToManagedContext;
-            JSObject? holder;
-            // SAFETY: To be audited
-            unsafe
-            {
-                holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
-            }
-            value = new ActionJS<T1, T2, T3>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler).InvokeJS;
+            JSObject holder = GetFunctionHolder();
+            value = (Action<T1, T2, T3>)(holder.BoundDelegate ?? holder.BindDelegate((Action<T1, T2, T3>)new ActionJS<T1, T2, T3>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler).InvokeJS));
         }
 
         private sealed class FuncJS<TResult> : JSFunctionProxy
@@ -455,14 +441,8 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
 
-            var ctx = ToManagedContext;
-            JSObject? holder;
-            // SAFETY: To be audited
-            unsafe
-            {
-                holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
-            }
-            value = new FuncJS<TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), resMarshaler).InvokeJS;
+            JSObject holder = GetFunctionHolder();
+            value = (Func<TResult>)(holder.BoundDelegate ?? holder.BindDelegate((Func<TResult>)new FuncJS<TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), resMarshaler).InvokeJS));
         }
 
         /// <summary>
@@ -482,14 +462,8 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
 
-            var ctx = ToManagedContext;
-            JSObject? holder;
-            // SAFETY: To be audited
-            unsafe
-            {
-                holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
-            }
-            value = new FuncJS<T, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, resMarshaler).InvokeJS;
+            JSObject holder = GetFunctionHolder();
+            value = (Func<T, TResult>)(holder.BoundDelegate ?? holder.BindDelegate((Func<T, TResult>)new FuncJS<T, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, resMarshaler).InvokeJS));
 
         }
 
@@ -512,14 +486,8 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
 
-            var ctx = ToManagedContext;
-            JSObject? holder;
-            // SAFETY: To be audited
-            unsafe
-            {
-                holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
-            }
-            value = new FuncJS<T1, T2, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, resMarshaler).InvokeJS;
+            JSObject holder = GetFunctionHolder();
+            value = (Func<T1, T2, TResult>)(holder.BoundDelegate ?? holder.BindDelegate((Func<T1, T2, TResult>)new FuncJS<T1, T2, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, resMarshaler).InvokeJS));
         }
 
         /// <summary>
@@ -542,14 +510,8 @@ namespace System.Runtime.InteropServices.JavaScript
                 value = null;
                 return;
             }
-            var ctx = ToManagedContext;
-            JSObject? holder;
-            // SAFETY: To be audited
-            unsafe
-            {
-                holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
-            }
-            value = new FuncJS<T1, T2, T3, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler).InvokeJS;
+            JSObject holder = GetFunctionHolder();
+            value = (Func<T1, T2, T3, TResult>)(holder.BoundDelegate ?? holder.BindDelegate((Func<T1, T2, T3, TResult>)new FuncJS<T1, T2, T3, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler).InvokeJS));
         }
 
         private void SetDelegate(MarshalerKind kind, Delegate value, JSHostImplementation.ToManagedCallback invoke)
