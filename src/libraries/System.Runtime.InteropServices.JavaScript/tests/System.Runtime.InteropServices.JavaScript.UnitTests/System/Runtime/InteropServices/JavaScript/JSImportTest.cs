@@ -1827,14 +1827,14 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
                 called = true;
             };
             var actual = JavaScriptTestHelper.echo1_ActionAction(expected);
-            Assert.NotEqual(expected, actual);
+            Assert.Same(expected, actual);
             Assert.False(called);
             actual();
             Assert.True(called);
         }
 
         [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsMultithreadingSupported))]
-        public void JsImportCallback_EchoActionThrows_MT()
+        public void JsImportCallback_EchoAction_MT()
         {
             bool called = false;
             Action expected = () =>
@@ -1842,11 +1842,11 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
                 called = true;
             };
             var actual = JavaScriptTestHelper.echo1_ActionAction(expected);
-            Assert.NotEqual(expected, actual);
+            Assert.Same(expected, actual);
             Assert.False(called);
-            // with deputy thread, call back to C# from synchronous JS function is not allowed
-            Assert.Throws<JSException>(()=>actual());
-            Assert.False(called);
+            // it is the original, so the call doesn't go through JS, where a synchronous callback is not allowed
+            actual();
+            Assert.True(called);
         }
 
         [Fact]

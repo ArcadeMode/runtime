@@ -9,7 +9,8 @@ using Xunit;
 
 namespace System.Runtime.InteropServices.JavaScript.Tests
 {
-    // Delegates and JS functions that cross the boundary more than once.
+    // The same delegate or JS function with the same signature is the same object on the other side.
+    // A round trip gives back the original when it fits, and otherwise a wrapper, which is the same one every time.
     [ConditionalClass(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
     public partial class JSDelegateIdentityTest : JSInteropTestBase, IAsyncLifetime
     {
@@ -48,7 +49,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             shape.Add(shape.Sample);
             shape.Add(shape.Sample);
 
-            Assert.Equal(2, Distinct());
+            Assert.Equal(1, Distinct());
         }
 
         [Theory]
@@ -62,7 +63,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             CallExport(shape.ExportName, -1);
             shape.Add(shape.Sample);
 
-            Assert.Equal(3, Distinct());
+            Assert.Equal(1, Distinct());
         }
 
         [Theory]
@@ -72,7 +73,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Shape shape = s_shapes[name];
             AddRecorder("number");
 
-            Assert.NotSame(shape.Get(0), shape.Get(0));
+            Assert.Same(shape.Get(0), shape.Get(0));
         }
 
         [Theory]
@@ -85,8 +86,8 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             CallExport(shape.ExportName, 0);
             CallExport(shape.ExportName, 0);
 
-            Assert.NotSame(s_received[0], s_received[1]);
-            Assert.NotSame(s_received[0], shape.Get(0));
+            Assert.Same(s_received[0], s_received[1]);
+            Assert.Same(s_received[0], shape.Get(0));
         }
 
         [Theory]
@@ -96,10 +97,10 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Shape shape = s_shapes[name];
             shape.Add(shape.Sample);
 
-            Assert.NotSame(shape.Sample, shape.Get(0));
+            Assert.Same(shape.Sample, shape.Get(0));
 
             CallExport(shape.ExportName, 0);
-            Assert.NotSame(shape.Sample, Assert.Single(s_received));
+            Assert.Same(shape.Sample, Assert.Single(s_received));
         }
 
         [Theory]
@@ -110,11 +111,11 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             AddRecorder("number");
 
             shape.Add(shape.Get(0));
-            Assert.Equal(2, Distinct());
+            Assert.Equal(1, Distinct());
 
             s_result = shape.Get(0);
             CallExport(shape.ExportName, 0);
-            Assert.False(SameFunction(0, 2));
+            Assert.True(SameFunction(0, 2));
         }
 
         #endregion
@@ -143,7 +144,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             RemoveListener(listener);
             Dispatch(10);
 
-            Assert.Equal(11, sum);
+            Assert.Equal(1, sum);
         }
 
         [Fact]
@@ -156,7 +157,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             RemoveListener(component.OnValue);
             Dispatch(10);
 
-            Assert.Equal(11, component.Sum);
+            Assert.Equal(1, component.Sum);
         }
 
         [Fact]
@@ -169,11 +170,11 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             JavaScriptInterop.RemoveListener(component.OnValue);
             Dispatch(10);
 
-            Assert.Equal(11, component.Sum);
+            Assert.Equal(1, component.Sum);
         }
 
         [Fact]
-        public void Listener_AddedTwiceIsCalledTwice()
+        public void Listener_AddedTwiceIsCalledOnce()
         {
             var component = new Component(1);
 
@@ -181,7 +182,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             AddListener(component.OnValue);
             Dispatch(1);
 
-            Assert.Equal(2, component.Sum);
+            Assert.Equal(1, component.Sum);
         }
 
         [Fact]
@@ -201,7 +202,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         }
 
         [Fact]
-        public void LambdaEvaluatedTwice_IsTwoFunctions()
+        public void LambdaEvaluatedTwice_IsOneFunction()
         {
             int sum = 0;
             for (int i = 0; i < 2; i++)
@@ -210,7 +211,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             }
             Call(0, "number");
 
-            Assert.Equal(2, Distinct());
+            Assert.Equal(1, Distinct());
             Assert.Equal(42, sum);
         }
 
@@ -253,7 +254,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Call(bigInt, "bigint");
 
             Assert.Equal(new[] { 42L, 42L }, received);
-            Assert.Equal(4, Distinct());
+            Assert.Equal(2, Distinct());
             Assert.False(SameFunction(number, bigInt));
         }
 
@@ -275,7 +276,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
             Assert.Equal("number 42", Call(number, null));
             Assert.Equal("bigint 42", Call(bigInt, null));
-            Assert.Equal(4, Distinct());
+            Assert.Equal(2, Distinct());
             Assert.False(SameFunction(number, bigInt));
         }
 
@@ -295,7 +296,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Call(1, "bigint");
 
             Assert.Equal(new long?[] { null, null, 42, 42 }, received);
-            Assert.Equal(4, Distinct());
+            Assert.Equal(2, Distinct());
             Assert.False(SameFunction(0, 1));
         }
 
@@ -313,7 +314,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Call(1, "text");
 
             Assert.Equal(new object[] { 42.0, "42" }, received);
-            Assert.Equal(4, Distinct());
+            Assert.Equal(2, Distinct());
             Assert.False(SameFunction(0, 1));
         }
 
@@ -329,8 +330,8 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
             Assert.Equal("number 1; bigint 2", Log());
             Assert.NotSame(number, bigInt);
-            Assert.NotSame(number, GetActionLongNumber(0));
-            Assert.NotSame(bigInt, GetActionLongBigInt(0));
+            Assert.Same(number, GetActionLongNumber(0));
+            Assert.Same(bigInt, GetActionLongBigInt(0));
         }
 
         [Fact]
@@ -345,8 +346,8 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
             Assert.Equal("number 1; string a", Log());
             Assert.NotSame(ofObject, ofString);
-            Assert.NotSame(ofObject, GetActionObject(0));
-            Assert.NotSame(ofString, GetActionString(0));
+            Assert.Same(ofObject, GetActionObject(0));
+            Assert.Same(ofString, GetActionString(0));
         }
 
         #endregion
@@ -365,7 +366,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
             Assert.Equal("number 42", await CallAsync(0));
             Assert.Equal("bigint 42", await CallAsync(1));
-            Assert.Equal(4, Distinct());
+            Assert.Equal(2, Distinct());
             Assert.False(SameFunction(0, 1));
         }
 
@@ -381,7 +382,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             received[0](42);
 
             Assert.Equal("bigint 42", Log());
-            Assert.NotSame(received[0], received[1]);
+            Assert.Same(received[0], received[1]);
         }
 
         [Fact]
@@ -415,7 +416,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Call(1, "bigint");
 
             Assert.Equal(new[] { 42L }, received);
-            Assert.Equal(4, Distinct()); // the collector, and a function each time
+            Assert.Equal(2, Distinct()); // the collector and the delegate
         }
 
         [Fact]
@@ -428,7 +429,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
             CallWithFunction(0, 1);
 
-            Assert.NotSame(original, Assert.Single(received));
+            Assert.Same(original, Assert.Single(received));
         }
 
         [Fact]
@@ -441,7 +442,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             CallAndAdd(0);
             AddActionInt(inner);
 
-            Assert.Equal(4, Distinct()); // the callback, and a function each time
+            Assert.Equal(2, Distinct()); // the callback and its result
         }
 
         [Fact]
@@ -451,8 +452,28 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             AddProvider(0);
             Func<Action<int>> provider = GetFuncActionInt(1);
 
-            Assert.NotSame(provider(), provider());
-            Assert.NotSame(provider(), GetActionInt(0));
+            Assert.Same(provider(), provider());
+            Assert.Same(provider(), GetActionInt(0));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CallbackResult_TaskOfSameDelegate(bool pending)
+        {
+            Action<int> inner = static _ => { };
+            AddFuncTaskActionInt(async () =>
+            {
+                if (pending)
+                    await Task.Delay(1);
+                return inner;
+            });
+
+            await CallAndAddAsync(0);
+            await CallAndAddAsync(0);
+            AddActionInt(inner);
+
+            Assert.Equal(2, Distinct()); // the callback and its result
         }
 
         [Theory]
@@ -479,8 +500,8 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Call(1, "bigint");
 
             Assert.Equal(new[] { 42L, 42L }, received);
-            Assert.Equal(5, Distinct());
-            Assert.False(SameFunction(0, 4));
+            Assert.Equal(2, Distinct());
+            Assert.True(SameFunction(0, 4));
         }
 
         [Theory]
@@ -496,14 +517,73 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             bigInt(2);
 
             Assert.Equal("number 1; bigint 2", Log());
-            Assert.NotSame(number, await GetTaskActionLongNumber(0, delayMs));
-            Assert.NotSame(number, GetActionLongNumber(0));
-            Assert.NotSame(bigInt, await GetTaskActionLongBigInt(0, delayMs));
+            Assert.Same(number, await GetTaskActionLongNumber(0, delayMs));
+            Assert.Same(number, GetActionLongNumber(0));
+            Assert.Same(bigInt, await GetTaskActionLongBigInt(0, delayMs));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        public async Task TaskResult_RoundTrip(int delayMs)
+        {
+            Action<long> original = static _ => { };
+            AddActionLongNumber(original);
+
+            Assert.Same(original, await GetTaskActionLongNumber(0, delayMs));
+            Assert.Same(original, await GetTaskActionLongBigInt(0, delayMs));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task TaskArgument_RoundTrip(bool pending)
+        {
+            AddRecorder(null);
+            Action<long> function = GetActionLongNumber(0);
+
+            async Task<Action<long>> GetTask()
+            {
+                if (pending)
+                    await Task.Delay(1);
+                return function;
+            }
+
+            await AddTaskActionLongNumber(GetTask());
+
+            Assert.Equal(1, Distinct());
+        }
+
+        [Theory]
+        [InlineData(nameof(ReturnCompletedTaskActionInt))]
+        [InlineData(nameof(ReturnPendingTaskActionInt))]
+        public async Task ExportResult_TaskOfSameDelegate(string exportName)
+        {
+            Action<int> original = static _ => { };
+            s_result = original;
+
+            await CallExportAsync(exportName);
+            await CallExportAsync(exportName);
+            AddActionInt(original);
+
+            Assert.Equal(1, Distinct());
         }
 
         #endregion
 
         #region Signatures
+
+        [Fact]
+        public void SameSignature_IsOneMarshalerType()
+        {
+            Assert.Same(JSMarshalerType.Action(JSMarshalerType.Int52), JSMarshalerType.Action(JSMarshalerType.Int52));
+            Assert.Same(
+                JSMarshalerType.Function(JSMarshalerType.String, JSMarshalerType.Task(JSMarshalerType.BigInt64)),
+                JSMarshalerType.Function(JSMarshalerType.String, JSMarshalerType.Task(JSMarshalerType.BigInt64)));
+            Assert.Same(JSMarshalerType.Nullable(JSMarshalerType.Double), JSMarshalerType.Nullable(JSMarshalerType.Double));
+            Assert.Same(JSMarshalerType.Array(JSMarshalerType.Byte), JSMarshalerType.Array(JSMarshalerType.Byte));
+            Assert.Same(JSMarshalerType.Task(), JSMarshalerType.Task(JSMarshalerType.Void));
+        }
 
         [Fact]
         public void OtherSignature_IsOtherMarshalerType()
@@ -540,9 +620,8 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             AddActionLongNumber(original);
             AddActionLongBigInt(original);
 
-            // the function still expects a Number, and gets a BigInt
-            Assert.ThrowsAny<Exception>(() => GetActionLongBigInt(0)(42));
-            Assert.ThrowsAny<Exception>(() => GetActionLongNumber(1)(42));
+            Assert.Same(original, GetActionLongBigInt(0));
+            Assert.Same(original, GetActionLongNumber(1));
         }
 
         [Fact]
@@ -550,15 +629,15 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         {
             Action<object> ofObject = static _ => { };
             AddActionObject(ofObject);
-            Assert.NotSame(ofObject, GetActionString(0));
+            Assert.Same(ofObject, GetActionString(0));
 
             // also the other way around, because it is an Action<object>
             AddActionString(ofObject);
-            Assert.NotSame(ofObject, GetActionObject(1));
+            Assert.Same(ofObject, GetActionObject(1));
 
             Func<Task<string>> ofTask = static () => Task.FromResult("a");
             AddFuncTaskString(ofTask);
-            Assert.NotSame(ofTask, GetFuncTask(2));
+            Assert.Same(ofTask, GetFuncTask(2));
             await GetFuncTask(2)();
         }
 
@@ -574,7 +653,36 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             AssertExtensions.ThrowsContains<JSException>(() => wrapper(5.5), "Value is not an integer: 5.5 (number)");
 
             Assert.Equal(new[] { 5 }, received);
-            Assert.NotSame(wrapper, GetActionDouble(0));
+            Assert.Same(wrapper, GetActionDouble(0));
+        }
+
+        [Fact]
+        public void RoundTrip_Delegate_WrappersDoNotPileUp()
+        {
+            Action<int> original = static _ => { };
+            AddActionInt(original);
+
+            AddActionDouble(GetActionDouble(0));
+
+            Assert.True(SameFunction(0, 1));
+            Assert.Same(original, GetActionInt(1));
+        }
+
+        [Fact]
+        public void RoundTrip_Delegate_TwiceInOneCall()
+        {
+            Action<long> ofLong = static _ => { };
+            AddActionLongNumber(ofLong);
+            CallExportWithTwo(nameof(ReceiveTwoActionsLongBigInt), 0);
+            Assert.Equal(new Delegate[] { ofLong, ofLong }, s_received);
+
+            s_received.Clear();
+            var received = new List<int>();
+            AddActionInt(received.Add);
+            CallExportWithTwo(nameof(ReceiveTwoActionsDouble), 1);
+            ((Action<double>)s_received[1]!)(5);
+            Assert.Same(s_received[0], s_received[1]);
+            Assert.Equal(new[] { 5 }, received);
         }
 
         #endregion
@@ -593,9 +701,9 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             // 1 and 2: the same signature
             Send(number, AddActionLongNumber, nameof(SwapActionLongNumber), throughExport);
             Send(bigInt, AddActionLongBigInt, nameof(SwapActionLongBigInt), throughExport);
-            Assert.Equal(3, Distinct());
+            Assert.Equal(1, Distinct());
 
-            // 3 to 6: a wrapper that gives the function the form it expects
+            // 3 and 4, 5 and 6: a wrapper that gives the function the form it expects
             Send(number, AddActionLongBigInt, nameof(SwapActionLongBigInt), throughExport);
             Send(number, AddActionLongBigInt, nameof(SwapActionLongBigInt), throughExport);
             Send(bigInt, AddActionLongNumber, nameof(SwapActionLongNumber), throughExport);
@@ -608,7 +716,9 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.ThrowsAny<Exception>(() => Call(3, "unsafe"));
             Assert.Equal("number 42; bigint 42", Log());
 
-            Assert.Equal(7, Distinct());
+            Assert.Equal(3, Distinct());
+            Assert.True(SameFunction(3, 4));
+            Assert.True(SameFunction(5, 6));
         }
 
         [Theory]
@@ -622,7 +732,8 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Send(number, AddFuncLongBigInt, nameof(SwapFuncLongBigInt), throughExport);
             Send(number, AddFuncLongBigInt, nameof(SwapFuncLongBigInt), throughExport);
             Assert.Equal("bigint 42", Call(2, null));
-            Assert.Equal(4, Distinct());
+            Assert.Equal(2, Distinct());
+            Assert.True(SameFunction(0, 1));
 
             Reset();
             AddRecorder("bigint");
@@ -631,7 +742,8 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Send(bigInt, AddFuncLongNumber, nameof(SwapFuncLongNumber), throughExport);
             Send(bigInt, AddFuncLongNumber, nameof(SwapFuncLongNumber), throughExport);
             Assert.Equal("number 42", Call(2, null));
-            Assert.Equal(4, Distinct());
+            Assert.Equal(2, Distinct());
+            Assert.True(SameFunction(0, 1));
 
             // 2^60 doesn't fit in a Number
             Reset();
@@ -671,7 +783,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             AddActionTaskString(GetActionTask(0));
             AddFuncObject(GetFuncTaskLongBigInt(0));
 
-            Assert.Equal(5, Distinct());
+            Assert.Equal(1, Distinct());
         }
 
         [Fact]
@@ -689,7 +801,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         }
 
         [Fact]
-        public void CombinedDelegate_DoesNotRemoveFunction()
+        public void CombinedDelegate_RemovesFunction()
         {
             AddRecorder(null);
             AddRecorder(null);
@@ -700,7 +812,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             combined -= GetActionInt(0);
             combined -= GetActionInt(1);
 
-            Assert.Equal(2, combined!.GetInvocationList().Length);
+            Assert.Null(combined);
         }
 
         [Theory]
@@ -711,13 +823,16 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         [InlineData("frozen")]
         public void RoundTrip_KindOfFunction(string kind)
         {
+            AddKind("class"); // the subclass must not pass for its base
             AddKind(kind);
-            Action action = GetAction(0);
+            Action classAction = GetAction(0);
+            Action action = GetAction(1);
 
             AddAction(action);
 
-            Assert.NotSame(action, GetAction(0));
-            Assert.False(SameFunction(0, 1));
+            Assert.Same(action, GetAction(1));
+            Assert.Equal(kind == "class", ReferenceEquals(classAction, action));
+            Assert.True(SameFunction(1, 2));
         }
 
         [Fact]
@@ -731,7 +846,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
             Assert.Equal("function", jsObject.GetTypeOfProperty("call"));
             Assert.Same(jsObject, GetJSObject(0));
-            Assert.NotSame(action, GetAction(0));
+            Assert.Same(action, GetAction(0));
         }
 
         #endregion
@@ -766,18 +881,18 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Call(1, "number");
 
             Assert.Equal(new[] { 42 }, received);
-            Assert.Equal(3, Distinct());
+            Assert.Equal(2, Distinct());
+            Assert.True(SameFunction(1, 2));
         }
 
         [Fact]
-        public void Dispose_PassedBackThrowsWhenCalled()
+        public void Dispose_PassedBackThrows()
         {
             AddActionInt(static _ => { });
             Dispose(0);
 
-            // only calling it throws
-            Action<int> wrapper = GetActionInt(0);
-            AssertExtensions.ThrowsContains<JSException>(() => wrapper(1), "Delegate is disposed and should not be invoked anymore.");
+            AssertExtensions.ThrowsContains<JSException>(() => GetActionInt(0), "ObjectDisposedException");
+            AssertExtensions.ThrowsContains<JSException>(() => GetActionDouble(0), "ObjectDisposedException");
         }
 
         #endregion
