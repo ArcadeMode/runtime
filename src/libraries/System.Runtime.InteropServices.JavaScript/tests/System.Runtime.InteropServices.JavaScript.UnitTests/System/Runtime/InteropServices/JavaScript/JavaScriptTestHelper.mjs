@@ -1173,3 +1173,139 @@ export function invokeWrapped(value, name) {
     const fn = JavaScriptTestHelper[name];
     return deepWrap(fn(deepWrap(value)));
 }
+
+// the functions of a delegate identity test, see JSDelegateIdentityTest.Imports.cs
+let identityFunctions = [];
+let identityLogEntries = [];
+const identityListeners = new Set();
+const identityValues = { number: 42, bigint: 42n, fraction: 5.5, text: "42", null: null, unsafe: 2n ** 60n };
+
+function identityDescribe(value) {
+    return value === null ? "null" : value === undefined ? "undefined" : `${typeof value} ${value}`;
+}
+
+function identityExport(name) {
+    return dllExports.System.Runtime.InteropServices.JavaScript.Tests.JSDelegateIdentityTest[name];
+}
+
+export function identityReset() {
+    identityFunctions = [];
+    identityLogEntries = [];
+    identityListeners.clear();
+}
+
+export function identityAdd(fn) {
+    identityFunctions.push(fn);
+}
+
+export async function identityAddAsync(promise) {
+    identityFunctions.push(await promise);
+}
+
+export function identityGet(index) {
+    return identityFunctions[index];
+}
+
+export function identityGetAsync(index, delayMs) {
+    const fn = identityFunctions[index];
+    return delayMs === 0 ? Promise.resolve(fn) : delay(delayMs).then(() => fn);
+}
+
+export function identityDistinct() {
+    return new Set(identityFunctions).size;
+}
+
+export function identitySame(index1, index2) {
+    return identityFunctions[index1] === identityFunctions[index2];
+}
+
+export function identityAddRecorder(resultName) {
+    identityFunctions.push(arg => {
+        identityLogEntries.push(identityDescribe(arg));
+        return identityValues[resultName];
+    });
+}
+
+export function identityAddCollector() {
+    identityFunctions.push(fn => {
+        identityFunctions.push(fn);
+    });
+}
+
+export function identityAddProvider(index) {
+    const fn = identityFunctions[index];
+    identityFunctions.push(() => fn);
+}
+
+class IdentityBase { }
+class IdentityDerived extends IdentityBase { }
+function identityDeclaration() { }
+
+export function identityAddKind(kind) {
+    const kinds = {
+        arrow: () => { },
+        declaration: identityDeclaration,
+        class: IdentityBase,
+        subclass: IdentityDerived,
+        frozen: Object.freeze(() => { }),
+    };
+    identityFunctions.push(kinds[kind]);
+}
+
+export function identityLog() {
+    return identityLogEntries.join("; ");
+}
+
+export function identityCall(index, valueName) {
+    const fn = identityFunctions[index];
+    return identityDescribe(valueName === null ? fn() : fn(identityValues[valueName]));
+}
+
+export async function identityCallAsync(index) {
+    return identityDescribe(await identityFunctions[index]());
+}
+
+export function identityCallWithFunction(index, argumentIndex) {
+    identityFunctions[index](identityFunctions[argumentIndex]);
+}
+
+export function identityCallAndAdd(index) {
+    identityFunctions.push(identityFunctions[index]());
+}
+
+export async function identityCallAndAddAsync(index) {
+    identityFunctions.push(await identityFunctions[index]());
+}
+
+export function identityCallExport(name, index) {
+    const fn = identityExport(name)(index < 0 ? null : identityFunctions[index]);
+    if (fn !== null) {
+        identityFunctions.push(fn);
+    }
+}
+
+export function identityCallExportTwice(name, index) {
+    identityExport(name)(identityFunctions[index], identityFunctions[index]);
+}
+
+export async function identityCallExportAsync(name) {
+    identityFunctions.push(await identityExport(name)());
+}
+
+export function identityDispose(index) {
+    identityFunctions[index].dispose();
+}
+
+export function identityAddListener(listener) {
+    identityListeners.add(listener);
+}
+
+export function identityRemoveListener(listener) {
+    identityListeners.delete(listener);
+}
+
+export function identityDispatch(value) {
+    for (const listener of identityListeners) {
+        listener(value);
+    }
+}

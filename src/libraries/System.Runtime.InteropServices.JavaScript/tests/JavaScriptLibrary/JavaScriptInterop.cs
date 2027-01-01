@@ -12,4 +12,8 @@ public partial class JavaScriptInterop
     public static int ExportedMethod(int a, int b) => a + b;
 
     internal static int ValidationMethod(int a, int b) => a + b;
+
+    // the module is the one of the test project, which imports it
+    [JSImport("identityRemoveListener", "JavaScriptTestHelper")]
+    internal static partial void RemoveListener([JSMarshalAs<JSType.Function<JSType.Number>>] Action<int> listener);
 }
