@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.Versioning;
 
@@ -14,6 +15,12 @@ namespace System.Runtime.InteropServices.JavaScript
     [EditorBrowsable(EditorBrowsableState.Never)]
     public sealed class JSMarshalerType
     {
+        // Every distinct type tree has one shared instance, so a type can be compared by reference or by its SignatureId.
+        // This has to be declared before the static properties, because their initializers use it.
+        private static readonly Dictionary<TypeKey, JSMarshalerType> s_types = new();
+
+        // Identifies the type tree, also on the JS side. It depends on the order in which methods are bound, so it differs between runs.
+        internal readonly ushort SignatureId;
         // A node of the type tree: its own marshaler type and its children, in the roles the signature keeps them.
         internal readonly MarshalerKind _kind;
         // Task result, Func result, or Nullable underlying type
@@ -23,12 +30,9 @@ namespace System.Runtime.InteropServices.JavaScript
         internal readonly JSMarshalerType? _arg2;
         internal readonly JSMarshalerType? _arg3;
 
-        private JSMarshalerType() : this(MarshalerKind.Void)
+        private JSMarshalerType(ushort signatureId, MarshalerKind kind, JSMarshalerType? result, JSMarshalerType? arg1, JSMarshalerType? arg2, JSMarshalerType? arg3)
         {
-        }
-
-        private JSMarshalerType(MarshalerKind kind, JSMarshalerType? result = null, JSMarshalerType? arg1 = null, JSMarshalerType? arg2 = null, JSMarshalerType? arg3 = null)
-        {
+            SignatureId = signatureId;
             _kind = kind;
             _result = result;
             _arg1 = arg1;
@@ -36,120 +40,143 @@ namespace System.Runtime.InteropServices.JavaScript
             _arg3 = arg3;
         }
 
+        // The children are signature ids, and 0 is no child. A child's id stands for its whole subtree, so this identifies the whole tree.
+        private readonly record struct TypeKey(MarshalerKind Kind, ushort Result, ushort Arg1, ushort Arg2, ushort Arg3);
+
+        private static JSMarshalerType Intern(MarshalerKind kind, JSMarshalerType? result = null, JSMarshalerType? arg1 = null, JSMarshalerType? arg2 = null, JSMarshalerType? arg3 = null)
+        {
+            var key = new TypeKey(kind, IdOf(result), IdOf(arg1), IdOf(arg2), IdOf(arg3));
+#if FEATURE_WASM_MANAGED_THREADS
+            lock (s_types)
+#endif
+            {
+                if (!s_types.TryGetValue(key, out JSMarshalerType? type))
+                {
+                    // checked, so that running out of ids throws instead of giving two types the same one
+                    ushort signatureId = checked((ushort)(s_types.Count + 1));
+                    type = new JSMarshalerType(signatureId, kind, result, arg1, arg2, arg3);
+                    s_types.Add(key, type);
+                }
+                return type;
+            }
+
+            static ushort IdOf(JSMarshalerType? type) => type?.SignatureId ?? 0;
+        }
+
         /// <summary>
         /// Marshaling validates that the JavaScript function returned undefined value.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Void { get; } = new JSMarshalerType(MarshalerKind.Void);
+        public static JSMarshalerType Void { get; } = Intern(MarshalerKind.Void);
 
         /// <summary>
         /// Marshaling ignores result of the JavaScript function.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Discard { get; } = new JSMarshalerType(MarshalerKind.Discard);
+        public static JSMarshalerType Discard { get; } = Intern(MarshalerKind.Discard);
 
         /// <summary>
         /// Dispatches the call asynchronously and doesn't wait for result.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType DiscardNoWait { get; } = new JSMarshalerType(MarshalerKind.DiscardNoWait);
+        public static JSMarshalerType DiscardNoWait { get; } = Intern(MarshalerKind.DiscardNoWait);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Boolean">Boolean</see> type.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Boolean { get; } = new JSMarshalerType(MarshalerKind.Boolean);
+        public static JSMarshalerType Boolean { get; } = Intern(MarshalerKind.Boolean);
 
         /// <summary>
         /// Marshal as JavaScript Number via <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Uint8Array">Uint8Array</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Byte { get; } = new JSMarshalerType(MarshalerKind.Byte);
+        public static JSMarshalerType Byte { get; } = Intern(MarshalerKind.Byte);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String">String</see> one character long.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Char { get; } = new JSMarshalerType(MarshalerKind.Char);
+        public static JSMarshalerType Char { get; } = Intern(MarshalerKind.Char);
 
         /// <summary>
         /// Marshal as JavaScript Number via <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Int16Array">Int16Array</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Int16 { get; } = new JSMarshalerType(MarshalerKind.Int16);
+        public static JSMarshalerType Int16 { get; } = Intern(MarshalerKind.Int16);
 
 
         /// <summary>
         /// Marshal as JavaScript Number via <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Int32Array">Int32Array</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Int32 { get; } = new JSMarshalerType(MarshalerKind.Int32);
+        public static JSMarshalerType Int32 { get; } = Intern(MarshalerKind.Int32);
 
         /// <summary>
         /// Marshal as JavaScript Number within -9007199254740991 and 9007199254740991 range.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Int52 { get; } = new JSMarshalerType(MarshalerKind.Int52);
+        public static JSMarshalerType Int52 { get; } = Intern(MarshalerKind.Int52);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/BigInt">BigInt</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType BigInt64 { get; } = new JSMarshalerType(MarshalerKind.BigInt64);
+        public static JSMarshalerType BigInt64 { get; } = Intern(MarshalerKind.BigInt64);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Number">Number</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Double { get; } = new JSMarshalerType(MarshalerKind.Double);
+        public static JSMarshalerType Double { get; } = Intern(MarshalerKind.Double);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Number">Number</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Single { get; } = new JSMarshalerType(MarshalerKind.Single);
+        public static JSMarshalerType Single { get; } = Intern(MarshalerKind.Single);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Number">Number</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType IntPtr { get; } = new JSMarshalerType(MarshalerKind.IntPtr);
+        public static JSMarshalerType IntPtr { get; } = Intern(MarshalerKind.IntPtr);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Object">Object</see> or its JSObject proxy on managed side.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType JSObject { get; } = new JSMarshalerType(MarshalerKind.JSObject);
+        public static JSMarshalerType JSObject { get; } = Intern(MarshalerKind.JSObject);
 
         /// <summary>
         /// Dynamic marshal as best fit. For <see cref="object"/> maps to ManagedObject proxy on JavaScript side.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Object { get; } = new JSMarshalerType(MarshalerKind.Object);
+        public static JSMarshalerType Object { get; } = Intern(MarshalerKind.Object);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/String">String</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType String { get; } = new JSMarshalerType(MarshalerKind.String);
+        public static JSMarshalerType String { get; } = Intern(MarshalerKind.String);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Error">Error</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType Exception { get; } = new JSMarshalerType(MarshalerKind.Exception);
+        public static JSMarshalerType Exception { get; } = Intern(MarshalerKind.Exception);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Date">Date</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType DateTime { get; } = new JSMarshalerType(MarshalerKind.DateTime);
+        public static JSMarshalerType DateTime { get; } = Intern(MarshalerKind.DateTime);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Date">Date</see>.
         /// </summary>
         /// <returns>The marshaler metadata.</returns>
-        public static JSMarshalerType DateTimeOffset { get; } = new JSMarshalerType(MarshalerKind.DateTimeOffset);
+        public static JSMarshalerType DateTimeOffset { get; } = Intern(MarshalerKind.DateTimeOffset);
 
         /// <summary>
         /// Marshal as JavaScript underlying primitive type.
@@ -159,11 +186,11 @@ namespace System.Runtime.InteropServices.JavaScript
         public static JSMarshalerType Nullable(JSMarshalerType primitive)
         {
             CheckNullable(primitive);
-            return new JSMarshalerType(MarshalerKind.Nullable, result: primitive);
+            return Intern(MarshalerKind.Nullable, result: primitive);
         }
 
         // a plain Task has the result type Void, so JS binds its result like that of any other Task
-        private static JSMarshalerType _task { get; } = new JSMarshalerType(MarshalerKind.Task, result: Void);
+        private static JSMarshalerType _task { get; } = Intern(MarshalerKind.Task, result: Void);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Promise">Promise</see>.
@@ -182,7 +209,7 @@ namespace System.Runtime.InteropServices.JavaScript
         public static JSMarshalerType Task(JSMarshalerType result)
         {
             CheckTask(result);
-            return new JSMarshalerType(MarshalerKind.Task, result: result);
+            return Intern(MarshalerKind.Task, result: result);
         }
 
         /// <summary>
@@ -193,7 +220,7 @@ namespace System.Runtime.InteropServices.JavaScript
         public static JSMarshalerType Array(JSMarshalerType element)
         {
             CheckArray(element);
-            return new JSMarshalerType(MarshalerKind.Array, arg1: element);
+            return Intern(MarshalerKind.Array, arg1: element);
         }
 
         /// <summary>
@@ -207,7 +234,7 @@ namespace System.Runtime.InteropServices.JavaScript
         public static JSMarshalerType ArraySegment(JSMarshalerType element)
         {
             CheckArraySegment(element);
-            return new JSMarshalerType(MarshalerKind.ArraySegment, arg1: element);
+            return Intern(MarshalerKind.ArraySegment, arg1: element);
         }
 
         /// <summary>
@@ -219,10 +246,10 @@ namespace System.Runtime.InteropServices.JavaScript
         public static JSMarshalerType Span(JSMarshalerType element)
         {
             CheckArraySegment(element);
-            return new JSMarshalerType(MarshalerKind.Span, arg1: element);
+            return Intern(MarshalerKind.Span, arg1: element);
         }
 
-        private static JSMarshalerType _action { get; } = new JSMarshalerType(MarshalerKind.Action);
+        private static JSMarshalerType _action { get; } = Intern(MarshalerKind.Action);
 
         /// <summary>
         /// Marshal as JavaScript <see href="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Function">Function</see>.
@@ -241,7 +268,7 @@ namespace System.Runtime.InteropServices.JavaScript
         public static JSMarshalerType Action(JSMarshalerType arg1)
         {
             CheckDelegateArgument(arg1);
-            return new JSMarshalerType(MarshalerKind.Action, arg1: arg1);
+            return Intern(MarshalerKind.Action, arg1: arg1);
         }
 
         /// <summary>
@@ -254,7 +281,7 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             CheckDelegateArgument(arg1);
             CheckDelegateArgument(arg2);
-            return new JSMarshalerType(MarshalerKind.Action, arg1: arg1, arg2: arg2);
+            return Intern(MarshalerKind.Action, arg1: arg1, arg2: arg2);
         }
 
         /// <summary>
@@ -269,7 +296,7 @@ namespace System.Runtime.InteropServices.JavaScript
             CheckDelegateArgument(arg1);
             CheckDelegateArgument(arg2);
             CheckDelegateArgument(arg3);
-            return new JSMarshalerType(MarshalerKind.Action, arg1: arg1, arg2: arg2, arg3: arg3);
+            return Intern(MarshalerKind.Action, arg1: arg1, arg2: arg2, arg3: arg3);
         }
 
         /// <summary>
@@ -280,7 +307,7 @@ namespace System.Runtime.InteropServices.JavaScript
         public static JSMarshalerType Function(JSMarshalerType result)
         {
             CheckDelegateArgument(result);
-            return new JSMarshalerType(MarshalerKind.Function, result: result);
+            return Intern(MarshalerKind.Function, result: result);
         }
 
         /// <summary>
@@ -293,7 +320,7 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             CheckDelegateArgument(arg1);
             CheckDelegateArgument(result);
-            return new JSMarshalerType(MarshalerKind.Function, result: result, arg1: arg1);
+            return Intern(MarshalerKind.Function, result: result, arg1: arg1);
         }
 
         /// <summary>
@@ -308,7 +335,7 @@ namespace System.Runtime.InteropServices.JavaScript
             CheckDelegateArgument(arg1);
             CheckDelegateArgument(arg2);
             CheckDelegateArgument(result);
-            return new JSMarshalerType(MarshalerKind.Function, result: result, arg1: arg1, arg2: arg2);
+            return Intern(MarshalerKind.Function, result: result, arg1: arg1, arg2: arg2);
         }
 
         /// <summary>
@@ -325,7 +352,7 @@ namespace System.Runtime.InteropServices.JavaScript
             CheckDelegateArgument(arg2);
             CheckDelegateArgument(arg3);
             CheckDelegateArgument(result);
-            return new JSMarshalerType(MarshalerKind.Function, result: result, arg1: arg1, arg2: arg2, arg3: arg3);
+            return Intern(MarshalerKind.Function, result: result, arg1: arg1, arg2: arg2, arg3: arg3);
         }
 
         internal static void CheckNullable(JSMarshalerType underlyingType)

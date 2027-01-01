@@ -124,10 +124,10 @@ namespace System.Runtime.InteropServices.JavaScript
             // one type reference per argument slot: 0 the exception, 1 the result, 2 and up the arguments
             var typeTable = new List<JSFunctionBinding.JSTypeEntry> { default }; // entry 0 is None, meaning no child
             ushort[] typeRefs = new ushort[argsCount + 2];
-            typeRefs[0] = InternType(JSMarshalerType.Exception, typeTable);
+            typeRefs[0] = AddToTypeTable(JSMarshalerType.Exception, typeTable);
             for (int i = 0; i < types.Length; i++)
             {
-                typeRefs[i + 1] = InternType(types[i], typeTable);
+                typeRefs[i + 1] = AddToTypeTable(types[i], typeTable);
             }
 
             int typeRefsSize = (typeRefs.Length * sizeof(ushort) + 3) & ~3;
@@ -168,7 +168,7 @@ namespace System.Runtime.InteropServices.JavaScript
                     Header = (JSFunctionBinding.JSBindingHeader*)buffer,
                 };
 
-                signature.Version = 3;
+                signature.Version = 4;
                 signature.ArgumentCount = argsCount;
                 signature.Header[0].TypeTableOffset = typeTableOffsetField;
                 signature.Header[0].TypeCount = typeCountField;
@@ -250,9 +250,20 @@ namespace System.Runtime.InteropServices.JavaScript
 
         // Adds the type tree to the table bottom-up and returns its reference.
         // Children are added before their parent, so references only point backwards and the table has no cycles.
-        // Structurally equal subtrees share one entry. The table holds a handful of entries, so a linear scan is enough.
-        private static ushort InternType(JSMarshalerType type, List<JSFunctionBinding.JSTypeEntry> typeTable)
+        // Equal subtrees are the same type and share one entry. The table holds a handful of entries, so a linear scan is enough.
+        private static ushort AddToTypeTable(JSMarshalerType type, List<JSFunctionBinding.JSTypeEntry> typeTable)
         {
+            for (int i = 1; i < typeTable.Count; i++)
+            {
+                // SAFETY: To be audited
+                unsafe
+                {
+                    if (typeTable[i].SignatureId == type.SignatureId)
+                    {
+                        return (ushort)i;
+                    }
+                }
+            }
             JSFunctionBinding.JSTypeEntry entry;
             // SAFETY: To be audited
             unsafe
@@ -260,18 +271,12 @@ namespace System.Runtime.InteropServices.JavaScript
                 entry = new JSFunctionBinding.JSTypeEntry
                 {
                     Kind = type._kind,
-                    Result = type._result is null ? (ushort)0 : InternType(type._result, typeTable),
-                    Arg1 = type._arg1 is null ? (ushort)0 : InternType(type._arg1, typeTable),
-                    Arg2 = type._arg2 is null ? (ushort)0 : InternType(type._arg2, typeTable),
-                    Arg3 = type._arg3 is null ? (ushort)0 : InternType(type._arg3, typeTable),
+                    Result = type._result is null ? (ushort)0 : AddToTypeTable(type._result, typeTable),
+                    Arg1 = type._arg1 is null ? (ushort)0 : AddToTypeTable(type._arg1, typeTable),
+                    Arg2 = type._arg2 is null ? (ushort)0 : AddToTypeTable(type._arg2, typeTable),
+                    Arg3 = type._arg3 is null ? (ushort)0 : AddToTypeTable(type._arg3, typeTable),
+                    SignatureId = type.SignatureId,
                 };
-            }
-            for (int i = 1; i < typeTable.Count; i++)
-            {
-                if (typeTable[i].IsSameAs(entry))
-                {
-                    return (ushort)i;
-                }
             }
             typeTable.Add(entry);
             return checked((ushort)(typeTable.Count - 1));

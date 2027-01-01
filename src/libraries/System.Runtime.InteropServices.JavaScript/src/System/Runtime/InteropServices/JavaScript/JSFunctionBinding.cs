@@ -34,7 +34,7 @@ namespace System.Runtime.InteropServices.JavaScript
         internal string? FunctionName;
 #endif
 
-        // The signature buffer, version 3:
+        // The signature buffer, version 4:
         //   | header (32 bytes) | type references: ushort[2 + ArgumentCount], padded to 4 | type table: TypeCount entries | names (UTF-16) |
         // There is one type reference per argument slot: 0 is the exception, 1 the result, 2 and up the arguments.
         // A reference is an index into the type table. Entry 0 is None and means "no child".
@@ -68,7 +68,7 @@ namespace System.Runtime.InteropServices.JavaScript
         // One node of the type tree. The children are references into the same table, and always point backwards.
         // No field is wider than 16 bits, so the entries need only 2-byte alignment, which also keeps the UTF-16 names after the table aligned.
         // keep in sync with JSTypeEntryOffsets and JSTypeEntrySize in types.ts
-        [StructLayout(LayoutKind.Explicit, Pack = 2, Size = 10)]
+        [StructLayout(LayoutKind.Explicit, Pack = 2, Size = 12)]
         internal struct JSTypeEntry
         {
             [FieldOffset(0)]
@@ -83,15 +83,9 @@ namespace System.Runtime.InteropServices.JavaScript
             internal unsafe ushort Arg2;
             [FieldOffset(8)]
             internal unsafe ushort Arg3;
-
-            internal readonly bool IsSameAs(in JSTypeEntry other)
-            {
-                // SAFETY: To be audited
-                unsafe
-                {
-                    return Kind == other.Kind && Result == other.Result && Arg1 == other.Arg1 && Arg2 == other.Arg2 && Arg3 == other.Arg3;
-                }
-            }
+            // JSMarshalerType.SignatureId, which identifies the type across signatures
+            [FieldOffset(10)]
+            internal unsafe ushort SignatureId;
         }
 
         internal int ArgumentCount

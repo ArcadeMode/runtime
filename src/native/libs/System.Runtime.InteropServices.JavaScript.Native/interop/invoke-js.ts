@@ -46,7 +46,7 @@ function bindJsImport(signature: JSFunctionSignature): Function {
     const mark = startMeasure();
 
     const version = getSignatureVersion(signature);
-    dotnetAssert.fastCheck(version === 3, () => `Signature version ${version} mismatch.`);
+    dotnetAssert.fastCheck(version === 4, () => `Signature version ${version} mismatch.`);
 
     const jsFunctionName = getSignatureFunctionName(signature)!;
     const jsModuleName = getSignatureModuleName(signature)!;

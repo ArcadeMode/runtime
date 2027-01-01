@@ -33,7 +33,7 @@ export function bindCsFunction(methodHandle: CSFnHandle, assemblyName: string, n
     const mark = startMeasure();
     dotnetLogger.debug(() => `Binding [JSExport] ${namespaceName}.${shortClassName}:${methodName} from ${assemblyName} assembly`);
     const version = getSignatureVersion(signature);
-    dotnetAssert.fastCheck(version === 3, () => `Signature version ${version} mismatch.`);
+    dotnetAssert.fastCheck(version === 4, () => `Signature version ${version} mismatch.`);
 
 
     const argsCount = getSignatureArgumentCount(signature);

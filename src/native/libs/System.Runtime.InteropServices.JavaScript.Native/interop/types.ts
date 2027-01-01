@@ -150,7 +150,7 @@ export const JSMarshalerArgumentOffsets = Wasm64 ? {
     CallerNativeTID: 24,
     SyncDoneSemaphorePtr: 28,
 } as const;
-// The signature buffer, version 3:
+// The signature buffer, version 4:
 //   | header (32 bytes) | type references: ushort[2 + ArgumentCount], padded to 4 | type table: TypeCount entries | names (UTF-16) |
 // There is one type reference per argument slot: 0 is the exception, 1 the result, 2 and up the arguments.
 // A reference is an index into the type table. Entry 0 is None and means "no child".
@@ -168,13 +168,14 @@ export const enum JSBindingHeaderOffsets {
     ModuleNameLength = 28,
 }
 // keep in sync with JSFunctionBinding.JSTypeEntry
-export const JSTypeEntrySize = 10;
+export const JSTypeEntrySize = 12;
 export const enum JSTypeEntryOffsets {
     Kind = 0,
     Result = 2,
     Arg1 = 4,
     Arg2 = 6,
     Arg3 = 8,
+    SignatureId = 10,
 }
 
 export * from "../types";
