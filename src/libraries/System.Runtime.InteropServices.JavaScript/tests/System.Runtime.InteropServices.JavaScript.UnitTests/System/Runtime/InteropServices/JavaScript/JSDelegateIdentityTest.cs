@@ -584,6 +584,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             }
 
             await AddTaskActionLongNumber(GetTask());
+            await AddTaskActionLongNumber(GetTask());
 
             Assert.Equal(1, Distinct());
         }
@@ -838,6 +839,59 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             }
             s_result = value;
             CallExport(exportName, -1);
+        }
+
+        [Theory]
+        [MemberData(nameof(Shapes))]
+        public void RoundTrip_Function_Repeatedly(string name)
+        {
+            Shape shape = s_shapes[name];
+            AddRecorder("number");
+            s_result = shape.Get(0);
+
+            for (int i = 0; i < 3; i++)
+            {
+                shape.Add(shape.Get(0));
+                CallExport(shape.ExportName, -1);
+            }
+
+            Assert.Equal(1, Distinct());
+        }
+
+        [Fact]
+        public void RoundTrip_Function_RepeatedlyInTwoSignatures()
+        {
+            AddRecorder(null);
+            Action<long> number = GetActionLongNumber(0);
+
+            for (int i = 0; i < 3; i++)
+            {
+                AddActionLongNumber(number);
+                AddActionLongBigInt(number);
+            }
+            Call(5, "number");
+            Call(6, "bigint");
+
+            // the function itself, and one wrapper that takes a BigInt
+            Assert.Equal("number 42; number 42", Log());
+            Assert.Equal(2, Distinct());
+            Assert.True(SameFunction(0, 5));
+            Assert.True(SameFunction(2, 6));
+        }
+
+        [Fact]
+        public void CombinedDelegate_AfterItsFunctionWasPassedBack()
+        {
+            AddRecorder(null);
+            Action<int> single = GetActionInt(0);
+            AddActionInt(single);
+            AddActionInt(single);
+
+            AddActionInt(single + single);
+            Call(3, "number");
+
+            Assert.Equal("number 42; number 42", Log());
+            Assert.Equal(2, Distinct());
         }
 
         [Fact]

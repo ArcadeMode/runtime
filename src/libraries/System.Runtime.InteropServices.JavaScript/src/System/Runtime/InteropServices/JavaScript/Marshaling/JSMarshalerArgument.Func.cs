@@ -12,6 +12,9 @@ namespace System.Runtime.InteropServices.JavaScript
         {
             internal readonly JSObject JSObject = holder;
             internal readonly JSMarshalerType Type = type;
+            // The marshalers of the last import or export where the JS function could be passed back as it is.
+            // A plain Action has no marshalers and always fits, so the default is right for it.
+            internal JSHostImplementation.DelegateMarshalers FittingMarshalers;
 
             protected void InvokeJSFunction(Span<JSMarshalerArgument> arguments)
             {
@@ -540,11 +543,18 @@ namespace System.Runtime.InteropServices.JavaScript
             value = (Func<T1, T2, T3, TResult>)(holder.BoundDelegate ?? holder.BindDelegate((Func<T1, T2, T3, TResult>)new FuncJS<T1, T2, T3, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler).InvokeJS));
         }
 
-        // A callback without a Type is new, and the caller has to set its Invoke.
-        private JSHostImplementation.DelegateCallback SetDelegate(MarshalerKind kind, Delegate value, object? marshaler1 = null, object? marshaler2 = null, object? marshaler3 = null, object? marshaler4 = null)
+        // A callback without a Type is new, and the caller has to set its Invoke. Null when JS gets its own function back.
+        private JSHostImplementation.DelegateCallback? SetDelegate(MarshalerKind kind, Delegate value, object? marshaler1 = null, object? marshaler2 = null, object? marshaler3 = null, object? marshaler4 = null)
         {
+            var marshalers = new JSHostImplementation.DelegateMarshalers(marshaler1, marshaler2, marshaler3, marshaler4);
+            if (TryGetProxy(value, ToJSContext, out JSFunctionProxy? proxy) && proxy.FittingMarshalers.AreSame(marshalers))
+            {
+                SetJSFunction(proxy);
+                return null;
+            }
+
             slot.Kind = kind;
-            JSHostImplementation.DelegateCallback callback = ToJSContext.GetDelegateCallback(value, new JSHostImplementation.DelegateMarshalers(marshaler1, marshaler2, marshaler3, marshaler4));
+            JSHostImplementation.DelegateCallback callback = ToJSContext.GetDelegateCallback(value, marshalers);
             // SAFETY: To be audited
             unsafe
             {
@@ -590,21 +600,15 @@ namespace System.Runtime.InteropServices.JavaScript
                     {
                         return;
                     }
-                    if (TryGetJSFunction(callback.Original, ctx, type, out JSObject? holder))
+                    // the JS function can only be passed back when it still gets the values it expects
+                    if (TryGetProxy(callback.Original, ctx, out JSFunctionProxy? proxy) && SameJSForm(proxy.Type, type))
                     {
                         if (callback.Type is null)
                         {
+                            proxy.FittingMarshalers = callback.Marshalers;
                             ctx.ReleaseJSOwnedObjectByGCHandle(gcHandle);
                         }
-                        slot.Value.JSHandle.Value = holder.JSHandle;
-                        if (slot.Kind == MarshalerKind.TaskResolved)
-                        {
-                            slot.ElementKind = MarshalerKind.JSObject;
-                        }
-                        else
-                        {
-                            slot.Kind = MarshalerKind.JSObject;
-                        }
+                        SetJSFunction(proxy);
                     }
                     else
                     {
@@ -614,22 +618,34 @@ namespace System.Runtime.InteropServices.JavaScript
             }
         }
 
-        // True when the delegate is only a proxy of a JS function, and that function still gets the values it expects.
-        private static bool TryGetJSFunction(Delegate value, JSProxyContext ctx, JSMarshalerType type, [NotNullWhen(true)] out JSObject? holder)
+        private void SetJSFunction(JSFunctionProxy proxy)
         {
+            // SAFETY: To be audited
+            unsafe
+            {
+                slot.Value.JSHandle.Value = proxy.JSObject.JSHandle;
+            }
+            if (slot.Kind == MarshalerKind.TaskResolved)
+            {
+                slot.ElementKind = MarshalerKind.JSObject;
+            }
+            else
+            {
+                slot.Kind = MarshalerKind.JSObject;
+            }
+        }
+
+        // True when the delegate is only a proxy of a JS function.
+        private static bool TryGetProxy(Delegate value, JSProxyContext ctx, [NotNullWhen(true)] out JSFunctionProxy? proxy)
+        {
+            proxy = value.Target as JSFunctionProxy;
             // for a + b, Target is only the target of b
-            if (value.HasSingleTarget && value.Target is JSFunctionProxy proxy
+            return proxy is not null && value.HasSingleTarget
 #if FEATURE_WASM_MANAGED_THREADS
                 // the JSHandle means nothing to another worker
                 && proxy.JSObject.ProxyContext == ctx
 #endif
-                && SameJSForm(proxy.Type, type))
-            {
-                holder = proxy.JSObject;
-                return true;
-            }
-            holder = null;
-            return false;
+                ;
         }
 
         // Whether values look the same in JS for both types. Only valid when C# has already accepted the delegate as the
