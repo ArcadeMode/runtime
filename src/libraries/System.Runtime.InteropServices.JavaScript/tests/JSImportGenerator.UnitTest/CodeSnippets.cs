@@ -233,6 +233,36 @@ namespace JSImportGenerator.Unit.Tests
             }
             """;
 
+        // The messages are pinned in Fails.ValidateDelegateBindingFailures.
+        public static readonly string DelegateBindingToFail = """
+            using System;
+            using System.Runtime.InteropServices.JavaScript;
+
+            partial class Basic
+            {
+                [JSImport("DoesNotExist")]
+                internal static partial void Delegates(
+                    [JSMarshalAs<JSType.Function<JSType.String>>] Action<long> a1,
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.String>>] Func<int, long> a2,
+                    [JSMarshalAs<JSType.Function<JSType.String, JSType.Number>>] Func<long, int> a3,
+                    [JSMarshalAs<JSType.Function<JSType.Discard>>] Action<int> a4,
+                    [JSMarshalAs<JSType.Function<JSType.Number>>] Action<DateTime> a5,
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number, JSType.String>>] Action<int, int, int, long> a6);
+
+                [JSImport("DoesNotExist")]
+                [return: JSMarshalAs<JSType.Function<JSType.String>>]
+                internal static partial Action<long> ReturnedDelegate();
+
+                [JSExport]
+                internal static void ExportedDelegate([JSMarshalAs<JSType.Function<JSType.String>>] Action<long> e1) { }
+
+                [JSImport("DoesNotExist")]
+                internal static partial void Controls(
+                    [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>] Func<int, long> a7,
+                    [JSMarshalAs<JSType.Function<JSType.String>>] Action<string> a8);
+            }
+            """;
+
         public static readonly string NestedDeclarations = """
             using System.Runtime.InteropServices.JavaScript;
 

@@ -303,20 +303,26 @@ namespace Microsoft.Interop.JavaScript
 
             ResolvedGeneratorAndType ResolveCallback(KnownManagedType managedType, KnownManagedType[] argTypes, SequenceEqualImmutableArray<JSTypeFlags> argJSTypes)
             {
+                var maxArgs = managedType == KnownManagedType.Action ? 3 : 4;
+                if (argTypes.Length > maxArgs)
+                {
+                    return failWithReason(SR.FuncTooManyArgs);
+                }
+
                 var argsMarshalers = new List<MarshalerKind>();
                 for (int i = 0; i < argTypes.Length; i++)
                 {
                     var isReturn = managedType == KnownManagedType.Function && i == argJSTypes.Length - 1;
 
                     var gen = Create(info, context, isToJs ^ (!isReturn), argTypes[i], Array.Empty<KnownManagedType>(), argJSTypes[i], new(ImmutableArray<JSTypeFlags>.Empty));
+                    if (!gen.Generator.IsResolvedWithoutErrors)
+                    {
+                        // The failure already describes the delegate, because it is created from the delegate's info.
+                        return gen;
+                    }
                     argsMarshalers.Add(gen.Kind);
                 }
-                var maxArgs = managedType == KnownManagedType.Action ? 3 : 4;
                 MarshalerKind[] argsMarshallerKinds = [.. argsMarshalers];
-                if (argsMarshallerKinds.Length > maxArgs)
-                {
-                    return failWithReason(SR.FuncTooManyArgs);
-                }
                 return resolved(
                     new FuncJSGenerator(info, context, managedType == KnownManagedType.Action, argsMarshallerKinds),
                     managedType == KnownManagedType.Action ? MarshalerKind.Action : MarshalerKind.Function,

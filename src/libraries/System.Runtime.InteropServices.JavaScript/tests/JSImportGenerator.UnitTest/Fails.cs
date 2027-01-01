@@ -128,6 +128,37 @@ namespace JSImportGenerator.Unit.Tests
         }
 
         [Fact]
+        public async Task ValidateDelegateBindingFailures()
+        {
+            Compilation comp = TestUtils.CreateCompilation(CodeSnippets.DelegateBindingToFail, allowUnsafe: true);
+            TestUtils.AssertPreSourceGeneratorCompilation(comp);
+
+            ImmutableArray<Diagnostic> analyzerDiags = await RunAnalyzerAsync(comp);
+
+            const string MoreInfo = "For more information see https://aka.ms/dotnet-wasm-jsinterop";
+            string[] expected =
+            [
+                $"Type global::System.Action<long> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a1'. {MoreInfo}",
+                $"Type global::System.Func<int, long> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a2'. {MoreInfo}",
+                $"Type global::System.Func<long, int> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a3'. {MoreInfo}",
+                $"'JSType.Discard' could be only used with void return argument. The generated source will not handle marshalling of parameter 'a4'. {MoreInfo}",
+                $"Type global::System.Action<global::System.DateTime> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a5'. {MoreInfo}",
+                // The argument count takes precedence over an argument that does not fit its annotation.
+                $"Only functions with up to 3 arguments are currently supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'a6'. {MoreInfo}",
+                $"Type global::System.Action<long> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of the return value of method 'ReturnedDelegate'. {MoreInfo}",
+                $"Type global::System.Action<long> is not supported by source-generated JavaScript interop. The generated source will not handle marshalling of parameter 'e1'. {MoreInfo}",
+            ];
+            Assert.Equal(expected.Order(), analyzerDiags.Select(static diagnostic => diagnostic.GetMessage()).Order());
+
+            // Only the two delegates in Controls are marshaled, with three lambdas between them.
+            Compilation newComp = TestUtils.RunGenerators(comp, out _,
+                new Microsoft.Interop.JavaScript.JSImportGenerator(),
+                new Microsoft.Interop.JavaScript.JSExportGenerator());
+            string generated = string.Concat(newComp.SyntaxTrees.Select(static tree => tree.ToString()));
+            Assert.Equal(3, generated.Split("static (ref ").Length - 1);
+        }
+
+        [Fact]
         public async Task ValidateRequireAllowUnsafeBlocksDiagnostic()
         {
             string source = CodeSnippets.TrivialClassDeclarations;
