@@ -5,13 +5,36 @@ namespace System.Runtime.InteropServices.JavaScript
 {
     public partial struct JSMarshalerArgument
     {
-        private sealed class ActionJS
+        // The target of the delegate that C# gets for a JS function.
+        private abstract class JSFunctionProxy(JSObject holder, JSMarshalerType type)
         {
-            private JSObject JSObject;
+            protected readonly JSObject JSObject = holder;
+            private readonly JSMarshalerType Type = type;
 
-            public ActionJS(JSObject holder)
+            protected void InvokeJSFunction(Span<JSMarshalerArgument> arguments)
             {
-                JSObject = holder;
+                if (Type.HasDelegateArgument)
+                {
+                    FinishDelegate(arguments, 2, Type._arg1);
+                    FinishDelegate(arguments, 3, Type._arg2);
+                    FinishDelegate(arguments, 4, Type._arg3);
+                }
+                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+            }
+
+            private void FinishDelegate(Span<JSMarshalerArgument> arguments, int index, JSMarshalerType? type)
+            {
+                if (type is { HasDelegate: true })
+                {
+                    arguments[index].FinishDelegate(JSObject.ProxyContext, type);
+                }
+            }
+        }
+
+        private sealed class ActionJS : JSFunctionProxy
+        {
+            public ActionJS(JSObject holder, JSMarshalerType type) : base(holder, type)
+            {
             }
 
             public void InvokeJS()
@@ -32,19 +55,17 @@ namespace System.Runtime.InteropServices.JavaScript
                 args_return.Initialize();
 #endif
 
-                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+                InvokeJSFunction(arguments);
             }
 
         }
 
-        private sealed class ActionJS<T>
+        private sealed class ActionJS<T> : JSFunctionProxy
         {
             private ArgumentToJSCallback<T> Arg1Marshaler;
-            private JSObject JSObject;
 
-            public ActionJS(JSObject holder, ArgumentToJSCallback<T> arg1Marshaler)
+            public ActionJS(JSObject holder, JSMarshalerType type, ArgumentToJSCallback<T> arg1Marshaler) : base(holder, type)
             {
-                JSObject = holder;
                 Arg1Marshaler = arg1Marshaler;
             }
 
@@ -68,19 +89,17 @@ namespace System.Runtime.InteropServices.JavaScript
                 Arg1Marshaler(ref args_arg1, arg1);
 
 
-                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+                InvokeJSFunction(arguments);
             }
         }
 
-        private sealed class ActionJS<T1, T2>
+        private sealed class ActionJS<T1, T2> : JSFunctionProxy
         {
             private ArgumentToJSCallback<T1> Arg1Marshaler;
             private ArgumentToJSCallback<T2> Arg2Marshaler;
-            private JSObject JSObject;
 
-            public ActionJS(JSObject holder, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler)
+            public ActionJS(JSObject holder, JSMarshalerType type, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler) : base(holder, type)
             {
-                JSObject = holder;
                 Arg1Marshaler = arg1Marshaler;
                 Arg2Marshaler = arg2Marshaler;
             }
@@ -108,20 +127,18 @@ namespace System.Runtime.InteropServices.JavaScript
                 Arg2Marshaler(ref args_arg2, arg2);
 
 
-                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+                InvokeJSFunction(arguments);
             }
         }
 
-        private sealed class ActionJS<T1, T2, T3>
+        private sealed class ActionJS<T1, T2, T3> : JSFunctionProxy
         {
             private ArgumentToJSCallback<T1> Arg1Marshaler;
             private ArgumentToJSCallback<T2> Arg2Marshaler;
             private ArgumentToJSCallback<T3> Arg3Marshaler;
-            private JSObject JSObject;
 
-            public ActionJS(JSObject holder, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToJSCallback<T3> arg3Marshaler)
+            public ActionJS(JSObject holder, JSMarshalerType type, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToJSCallback<T3> arg3Marshaler) : base(holder, type)
             {
-                JSObject = holder;
                 Arg1Marshaler = arg1Marshaler;
                 Arg2Marshaler = arg2Marshaler;
                 Arg3Marshaler = arg3Marshaler;
@@ -153,7 +170,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 Arg3Marshaler(ref args_arg3, arg3);
 
 
-                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+                InvokeJSFunction(arguments);
             }
         }
 
@@ -177,7 +194,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
             }
-            value = new ActionJS(holder).InvokeJS;
+            value = new ActionJS(holder, JSMarshalerType.FromId(slot.SignatureId)).InvokeJS;
         }
 
         /// <summary>
@@ -202,7 +219,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
             }
-            value = new ActionJS<T>(holder, arg1Marshaler).InvokeJS;
+            value = new ActionJS<T>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler).InvokeJS;
         }
 
         /// <summary>
@@ -229,7 +246,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
             }
-            value = new ActionJS<T1, T2>(holder, arg1Marshaler, arg2Marshaler).InvokeJS;
+            value = new ActionJS<T1, T2>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler).InvokeJS;
         }
 
         /// <summary>
@@ -258,17 +275,15 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
             }
-            value = new ActionJS<T1, T2, T3>(holder, arg1Marshaler, arg2Marshaler, arg3Marshaler).InvokeJS;
+            value = new ActionJS<T1, T2, T3>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler).InvokeJS;
         }
 
-        private sealed class FuncJS<TResult>
+        private sealed class FuncJS<TResult> : JSFunctionProxy
         {
-            private JSObject JSObject;
             private ArgumentToManagedCallback<TResult> ResMarshaler;
 
-            public FuncJS(JSObject holder, ArgumentToManagedCallback<TResult> resMarshaler)
+            public FuncJS(JSObject holder, JSMarshalerType type, ArgumentToManagedCallback<TResult> resMarshaler) : base(holder, type)
             {
-                JSObject = holder;
                 ResMarshaler = resMarshaler;
             }
 
@@ -290,7 +305,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 args_return.Initialize();
 #endif
 
-                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+                InvokeJSFunction(arguments);
 
                 ResMarshaler(ref args_return, out TResult res);
 
@@ -299,15 +314,13 @@ namespace System.Runtime.InteropServices.JavaScript
 
         }
 
-        private sealed class FuncJS<T, TResult>
+        private sealed class FuncJS<T, TResult> : JSFunctionProxy
         {
             private ArgumentToJSCallback<T> Arg1Marshaler;
             private ArgumentToManagedCallback<TResult> ResMarshaler;
-            private JSObject JSObject;
 
-            public FuncJS(JSObject holder, ArgumentToJSCallback<T> arg1Marshaler, ArgumentToManagedCallback<TResult> resMarshaler)
+            public FuncJS(JSObject holder, JSMarshalerType type, ArgumentToJSCallback<T> arg1Marshaler, ArgumentToManagedCallback<TResult> resMarshaler) : base(holder, type)
             {
-                JSObject = holder;
                 Arg1Marshaler = arg1Marshaler;
                 ResMarshaler = resMarshaler;
             }
@@ -331,23 +344,21 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
                 Arg1Marshaler(ref args_arg1, arg1);
 
-                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+                InvokeJSFunction(arguments);
 
                 ResMarshaler(ref args_return, out TResult res);
                 return res;
             }
         }
 
-        private sealed class FuncJS<T1, T2, TResult>
+        private sealed class FuncJS<T1, T2, TResult> : JSFunctionProxy
         {
             private ArgumentToJSCallback<T1> Arg1Marshaler;
             private ArgumentToJSCallback<T2> Arg2Marshaler;
             private ArgumentToManagedCallback<TResult> ResMarshaler;
-            private JSObject JSObject;
 
-            public FuncJS(JSObject holder, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToManagedCallback<TResult> resMarshaler)
+            public FuncJS(JSObject holder, JSMarshalerType type, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToManagedCallback<TResult> resMarshaler) : base(holder, type)
             {
-                JSObject = holder;
                 Arg1Marshaler = arg1Marshaler;
                 Arg2Marshaler = arg2Marshaler;
                 ResMarshaler = resMarshaler;
@@ -375,24 +386,22 @@ namespace System.Runtime.InteropServices.JavaScript
                 Arg1Marshaler(ref args_arg1, arg1);
                 Arg2Marshaler(ref args_arg2, arg2);
 
-                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+                InvokeJSFunction(arguments);
 
                 ResMarshaler(ref args_return, out TResult res);
                 return res;
             }
         }
 
-        private sealed class FuncJS<T1, T2, T3, TResult>
+        private sealed class FuncJS<T1, T2, T3, TResult> : JSFunctionProxy
         {
             private ArgumentToJSCallback<T1> Arg1Marshaler;
             private ArgumentToJSCallback<T2> Arg2Marshaler;
             private ArgumentToJSCallback<T3> Arg3Marshaler;
             private ArgumentToManagedCallback<TResult> ResMarshaler;
-            private JSObject JSObject;
 
-            public FuncJS(JSObject holder, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToJSCallback<T3> arg3Marshaler, ArgumentToManagedCallback<TResult> resMarshaler)
+            public FuncJS(JSObject holder, JSMarshalerType type, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToJSCallback<T3> arg3Marshaler, ArgumentToManagedCallback<TResult> resMarshaler) : base(holder, type)
             {
-                JSObject = holder;
                 Arg1Marshaler = arg1Marshaler;
                 Arg2Marshaler = arg2Marshaler;
                 Arg3Marshaler = arg3Marshaler;
@@ -424,7 +433,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 Arg2Marshaler(ref args_arg2, arg2);
                 Arg3Marshaler(ref args_arg3, arg3);
 
-                JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+                InvokeJSFunction(arguments);
                 ResMarshaler(ref args_return, out TResult res);
 
                 return res;
@@ -453,7 +462,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
             }
-            value = new FuncJS<TResult>(holder, resMarshaler).InvokeJS;
+            value = new FuncJS<TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), resMarshaler).InvokeJS;
         }
 
         /// <summary>
@@ -480,7 +489,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
             }
-            value = new FuncJS<T, TResult>(holder, arg1Marshaler, resMarshaler).InvokeJS;
+            value = new FuncJS<T, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, resMarshaler).InvokeJS;
 
         }
 
@@ -510,7 +519,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
             }
-            value = new FuncJS<T1, T2, TResult>(holder, arg1Marshaler, arg2Marshaler, resMarshaler).InvokeJS;
+            value = new FuncJS<T1, T2, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, resMarshaler).InvokeJS;
         }
 
         /// <summary>
@@ -540,7 +549,7 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 holder = ctx.CreateCSOwnedProxy(slot.Value.JSHandle.Value);
             }
-            value = new FuncJS<T1, T2, T3, TResult>(holder, arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler).InvokeJS;
+            value = new FuncJS<T1, T2, T3, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler).InvokeJS;
         }
 
         private void SetDelegate(MarshalerKind kind, Delegate value, JSHostImplementation.ToManagedCallback invoke)
@@ -558,7 +567,29 @@ namespace System.Runtime.InteropServices.JavaScript
         // Nothing breaks if it is not called, then the delegate gets a new JS function.
         internal void FinishDelegate(JSProxyContext ctx, JSMarshalerType type)
         {
-            if (slot.Kind is MarshalerKind.Action or MarshalerKind.Function && type._kind is MarshalerKind.Action or MarshalerKind.Function)
+            MarshalerKind kind = slot.Kind;
+            if (type._kind == MarshalerKind.Task)
+            {
+                if (kind is MarshalerKind.Task or MarshalerKind.TaskPreCreated)
+                {
+                    // the result is marshaled later, by ResolvePromise
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        ctx.SetTaskResultType(slot.Value.JSHandle.Value, type._result!);
+                    }
+                    return;
+                }
+                if (kind != MarshalerKind.TaskResolved)
+                {
+                    return;
+                }
+                // the result is in this slot, and its own kind was moved to ElementKind
+                kind = slot.ElementKind;
+                type = type._result!;
+            }
+
+            if (kind is MarshalerKind.Action or MarshalerKind.Function)
             {
                 // SAFETY: To be audited
                 unsafe
@@ -581,19 +612,12 @@ namespace System.Runtime.InteropServices.JavaScript
                 return;
             }
             Action cpy = value;
-            // TODO: we could try to cache value -> existing GCHandle
             JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
             {
                 cpy.Invoke();
                 // eventual exception is handled by C# caller
             };
-            slot.Kind = MarshalerKind.Function;
-            var ctx = ToJSContext;
-            // SAFETY: To be audited
-            unsafe
-            {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(cb);
-            }
+            SetDelegate(MarshalerKind.Function, value, cb);
         }
 
         /// <summary>
@@ -658,13 +682,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 cpy.Invoke(arg1cs, arg2cs);
                 // eventual exception is handled by C# caller
             };
-            slot.Kind = MarshalerKind.Action;
-            var ctx = ToJSContext;
-            // SAFETY: To be audited
-            unsafe
-            {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(cb);
-            }
+            SetDelegate(MarshalerKind.Action, value, cb);
         }
 
         /// <summary>
@@ -704,13 +722,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 cpy.Invoke(arg1cs, arg2cs, arg3cs);
                 // eventual exception is handled by C# caller
             };
-            slot.Kind = MarshalerKind.Action;
-            var ctx = ToJSContext;
-            // SAFETY: To be audited
-            unsafe
-            {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(cb);
-            }
+            SetDelegate(MarshalerKind.Action, value, cb);
         }
 
         /// <summary>
@@ -739,13 +751,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 }
                 // eventual exception is handled by C# caller
             };
-            slot.Kind = MarshalerKind.Function;
-            var ctx = ToJSContext;
-            // SAFETY: To be audited
-            unsafe
-            {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(cb);
-            }
+            SetDelegate(MarshalerKind.Function, value, cb);
         }
 
         /// <summary>
@@ -778,13 +784,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 }
                 // eventual exception is handled by C# caller
             };
-            slot.Kind = MarshalerKind.Function;
-            var ctx = ToJSContext;
-            // SAFETY: To be audited
-            unsafe
-            {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(cb);
-            }
+            SetDelegate(MarshalerKind.Function, value, cb);
         }
 
         /// <summary>
@@ -821,13 +821,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 }
                 // eventual exception is handled by C# caller
             };
-            slot.Kind = MarshalerKind.Function;
-            var ctx = ToJSContext;
-            // SAFETY: To be audited
-            unsafe
-            {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(cb);
-            }
+            SetDelegate(MarshalerKind.Function, value, cb);
         }
 
         /// <summary>
@@ -868,13 +862,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 }
                 // eventual exception is handled by C# caller
             };
-            slot.Kind = MarshalerKind.Function;
-            var ctx = ToJSContext;
-            // SAFETY: To be audited
-            unsafe
-            {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(cb);
-            }
+            SetDelegate(MarshalerKind.Function, value, cb);
         }
     }
 }

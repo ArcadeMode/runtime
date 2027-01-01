@@ -45,7 +45,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 wrapperInfo.Invoke(null, new object?[] { boxedLegacyArgs });
             };
 
-            int methodHandle = ctx.AllocJSExportHandle(wrapper);
+            int methodHandle = ctx.AllocJSExportHandle(new JSProxyContext.JSExport(wrapper, signatures[0].HasDelegate ? signatures[0] : null));
 
             var signature = GetMethodSignature(signatures, null, null);
 

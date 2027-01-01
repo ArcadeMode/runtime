@@ -12,7 +12,7 @@ import {
     getArgKind, getArgGcHandle,
     jsToCsElementBinders, jsToCsMarshalers, jsToCsTaskBinders, jsInteropState, nullableToCs,
     setArgBool, setArgDate, setArgElementKind, setArgF32, setArgF64, setArgI16, setArgI32, setArgI52, setArgI64Big, setArgIntptr, setArgLength,
-    setArgKind, setArgU16, setArgU8, setGcHandle, setJsHandle,
+    setArgKind, setArgSignatureId, setArgU16, setArgU8, setGcHandle, setJsHandle,
     jsinteropDoc,
 } from "./marshal";
 import { assertNotDisposed, csOwnedJsHandleSymbol, jsOwnedGcHandleSymbol, getJsHandleFromJSObject, allocGcvHandle, setupManagedProxy, boundJsFunctionSymbol, proxyDebugSymbol } from "./gc-handles";
@@ -154,7 +154,7 @@ function _marshalNullToCs(arg: JSMarshalerArgument) {
     setArgKind(arg, MarshalerKind.None);
 }
 
-function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConverter?: MarshalerToCs, arg1Converter?: MarshalerToJs, arg2Converter?: MarshalerToJs, arg3Converter?: MarshalerToJs): void {
+function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConverter?: MarshalerToCs, arg1Converter?: MarshalerToJs, arg2Converter?: MarshalerToJs, arg3Converter?: MarshalerToJs, signatureId?: number): void {
     dotnetAssert.check(value && value instanceof Function, "Value is not a Function");
 
     // TODO: we could try to cache value -> existing JSHandle
@@ -209,6 +209,7 @@ function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConv
         }
     }
     setJsHandle(arg, boundFunctionHandle);
+    setArgSignatureId(arg, signatureId!);
     setArgKind(arg, MarshalerKind.Function);//TODO or action ?
 }
 

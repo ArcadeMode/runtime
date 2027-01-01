@@ -36,6 +36,9 @@ namespace System.Runtime.InteropServices.JavaScript
             internal MarshalerKind Kind;
             internal MarshalerKind ElementKind;
 
+            // JSMarshalerType.SignatureId. Only JS sets it, and only for a function, so don't read it for anything else.
+            internal ushort SignatureId;
+
             internal IntPtr ContextHandle;
 
             internal bool ReceiverShouldFree; // note this is 1 byte

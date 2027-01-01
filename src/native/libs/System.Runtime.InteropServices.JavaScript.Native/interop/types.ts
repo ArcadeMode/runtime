@@ -46,7 +46,7 @@ export const GCHandleNull: GCHandle = <GCHandle><any>0;
 export const GCHandleInvalid: GCHandle = <GCHandle><any>-1;
 
 export type MarshalerToJs = (arg: JSMarshalerArgument, resConverter?: MarshalerToJs, arg1Converter?: MarshalerToCs, arg2Converter?: MarshalerToCs, arg3Converter?: MarshalerToCs) => any;
-export type MarshalerToCs = (arg: JSMarshalerArgument, value: any, resConverter?: MarshalerToCs, arg1Converter?: MarshalerToJs, arg2Converter?: MarshalerToJs, arg3Converter?: MarshalerToJs) => void;
+export type MarshalerToCs = (arg: JSMarshalerArgument, value: any, resConverter?: MarshalerToCs, arg1Converter?: MarshalerToJs, arg2Converter?: MarshalerToJs, arg3Converter?: MarshalerToJs, signatureId?: number) => void;
 // Makes the converter of an array, span or segment for one element type, when a method is bound.
 // The element converter goes the same way as the array; only arrays of slots (string, object, JSObject) call it.
 export type ElementBinderToJs = (elementKind: MarshalerKind, elementConverter: MarshalerToJs) => MarshalerToJs;
@@ -135,6 +135,7 @@ export const JSMarshalerArgumentOffsets = Wasm64 ? {
     Length: 16,
     Kind: 20,
     ElementKind: 21,
+    SignatureId: 22,
     ContextHandle: 24,
     ReceiverShouldFree: 32,
     CallerNativeTID: 40,
@@ -145,6 +146,7 @@ export const JSMarshalerArgumentOffsets = Wasm64 ? {
     Length: 8,
     Kind: 12,
     ElementKind: 13,
+    SignatureId: 14,
     ContextHandle: 16,
     ReceiverShouldFree: 20,
     CallerNativeTID: 24,

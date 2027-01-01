@@ -593,6 +593,10 @@ namespace System.Runtime.InteropServices.JavaScript
 
                 // and resolve it with value
                 marshaler(ref arg_value, value);
+                if (holder.TaskResultType != null)
+                {
+                    arg_value.FinishDelegate(holder.ProxyContext, holder.TaskResultType);
+                }
 
                 // we can free the JSHandle here and the holder.resolve_or_reject will do the rest
                 holder.DisposeImpl(skipJsCleanup: true);

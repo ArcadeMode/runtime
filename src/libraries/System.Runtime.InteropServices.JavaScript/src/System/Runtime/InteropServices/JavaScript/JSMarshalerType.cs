@@ -18,6 +18,8 @@ namespace System.Runtime.InteropServices.JavaScript
         // Every distinct type tree has one shared instance, so a type can be compared by reference or by its SignatureId.
         // This has to be declared before the static properties, because their initializers use it.
         private static readonly Dictionary<TypeKey, JSMarshalerType> s_types = new();
+        // s_typesById[id - 1]
+        private static readonly List<JSMarshalerType> s_typesById = new();
 
         // Identifies the type tree, also on the JS side. It depends on the order in which methods are bound, so it differs between runs.
         internal readonly ushort SignatureId;
@@ -31,6 +33,7 @@ namespace System.Runtime.InteropServices.JavaScript
         internal readonly JSMarshalerType? _arg3;
         // True for a delegate and for a Task of one. Calls without them can skip JSMarshalerArgument.FinishDelegate.
         internal readonly bool HasDelegate;
+        internal readonly bool HasDelegateArgument;
 
         private JSMarshalerType(ushort signatureId, MarshalerKind kind, JSMarshalerType? result, JSMarshalerType? arg1, JSMarshalerType? arg2, JSMarshalerType? arg3)
         {
@@ -41,6 +44,7 @@ namespace System.Runtime.InteropServices.JavaScript
             _arg2 = arg2;
             _arg3 = arg3;
             HasDelegate = kind is MarshalerKind.Action or MarshalerKind.Function || (kind == MarshalerKind.Task && result!.HasDelegate);
+            HasDelegateArgument = arg1 is { HasDelegate: true } || arg2 is { HasDelegate: true } || arg3 is { HasDelegate: true };
         }
 
         // The children are signature ids, and 0 is no child. A child's id stands for its whole subtree, so this identifies the whole tree.
@@ -59,11 +63,22 @@ namespace System.Runtime.InteropServices.JavaScript
                     ushort signatureId = checked((ushort)(s_types.Count + 1));
                     type = new JSMarshalerType(signatureId, kind, result, arg1, arg2, arg3);
                     s_types.Add(key, type);
+                    s_typesById.Add(type);
                 }
                 return type;
             }
 
             static ushort IdOf(JSMarshalerType? type) => type?.SignatureId ?? 0;
+        }
+
+        internal static JSMarshalerType FromId(ushort signatureId)
+        {
+#if FEATURE_WASM_MANAGED_THREADS
+            lock (s_types)
+#endif
+            {
+                return s_typesById[signatureId - 1];
+            }
         }
 
         /// <summary>

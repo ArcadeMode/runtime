@@ -30,11 +30,14 @@ namespace System.Runtime.InteropServices.JavaScript
         private readonly List<nint> JSVHandleFreeList = new();
         // Guarded by lock (this) in the multi-threaded build: BindManagedFunction can register an export
         // into another thread's context via BindingContextOrMain, concurrently with CallJSExport reading it.
-        private readonly Dictionary<int, Action<IntPtr>> JSExportByHandle = new Dictionary<int, Action<IntPtr>>();
+        private readonly Dictionary<int, JSExport> JSExportByHandle = new();
         private int NextJSExportHandle = 1;
 
         // Delegates are compared with Equals, because C# creates a new delegate each time a method name is used as one.
         private readonly record struct DelegateKey(Delegate Original, ushort SignatureId);
+
+        // DelegateResultType is null when the result is not a delegate or a Task of one.
+        public readonly record struct JSExport(Action<IntPtr> Wrapper, JSMarshalerType? DelegateResultType);
 
         private readonly struct JSObjectReference
         {
@@ -314,25 +317,25 @@ namespace System.Runtime.InteropServices.JavaScript
         }
 
         // Registration can run on a thread other than the one owning this context, see BindingContextOrMain.
-        public int AllocJSExportHandle(Action<IntPtr> wrapper)
+        public int AllocJSExportHandle(JSExport jsExport)
         {
 #if FEATURE_WASM_MANAGED_THREADS
             lock (this)
 #endif
             {
                 int methodHandle = NextJSExportHandle++;
-                JSExportByHandle[methodHandle] = wrapper;
+                JSExportByHandle[methodHandle] = jsExport;
                 return methodHandle;
             }
         }
 
-        public bool TryGetJSExport(int methodHandle, [MaybeNullWhen(false)] out Action<IntPtr> wrapper)
+        public bool TryGetJSExport(int methodHandle, out JSExport jsExport)
         {
 #if FEATURE_WASM_MANAGED_THREADS
             lock (this)
 #endif
             {
-                return JSExportByHandle.TryGetValue(methodHandle, out wrapper);
+                return JSExportByHandle.TryGetValue(methodHandle, out jsExport);
             }
         }
 
@@ -418,10 +421,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
             {
                 GCHandle handle = (GCHandle)gcHandle;
-                if (handle.Target is not DelegateCallback callback)
-                {
-                    return gcHandle;
-                }
+                var callback = (DelegateCallback)handle.Target!;
                 var key = new DelegateKey(callback.Original, type.SignatureId);
                 if (ThreadJsOwnedDelegates.TryGetValue(key, out nint existing))
                 {
@@ -586,6 +586,21 @@ namespace System.Runtime.InteropServices.JavaScript
                     reference.ShortReference.SetTarget(res);
                 }
                 return res;
+            }
+        }
+
+        public void SetTaskResultType(nint jsHandle, JSMarshalerType type)
+        {
+#if FEATURE_WASM_MANAGED_THREADS
+            lock (this)
+#endif
+            {
+                // there is none when the call threw before it marshaled the Task
+                if (ThreadCsOwnedObjects.TryGetValue(jsHandle, out JSObjectReference reference) &&
+                    reference.LongReference.TryGetTarget(out JSObject? holder))
+                {
+                    holder.TaskResultType = type;
+                }
             }
         }
 

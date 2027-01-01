@@ -12,6 +12,8 @@ namespace System.Runtime.InteropServices.JavaScript
     {
         internal nint JSHandle;
         internal JSProxyContext ProxyContext;
+        // When this is the promise of a pending Task: the type of its result, if that is a delegate.
+        internal JSMarshalerType? TaskResultType;
 
         public SynchronizationContext SynchronizationContext
         {

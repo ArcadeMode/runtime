@@ -55,15 +55,14 @@ namespace System.Runtime.InteropServices.JavaScript
                 try
                 {
                     GCHandle callback_gc_handle = (GCHandle)arg1.slot.Value.GCHandle.Value;
-                    if (callback_gc_handle.Target is JSHostImplementation.DelegateCallback delegateCallback)
+                    if (callback_gc_handle.Target is JSHostImplementation.DelegateCallback callback)
                     {
                         // arg_2, arg_3, arg_4, argResult are processed by the callback
-                        delegateCallback.Invoke(argumentsBuffer);
-                    }
-                    else if (callback_gc_handle.Target is JSHostImplementation.ToManagedCallback callback)
-                    {
-                        // arg_2, arg_3, arg_4, argResult are processed by the callback
-                        callback(argumentsBuffer);
+                        callback.Invoke(argumentsBuffer);
+                        if (callback.Type?._result is { HasDelegate: true } resultType)
+                        {
+                            argumentsBuffer[1].FinishDelegate(argException.ToManagedContext, resultType);
+                        }
                     }
                     else
                     {
@@ -174,12 +173,13 @@ namespace System.Runtime.InteropServices.JavaScript
         [UnmanagedCallersOnly(EntryPoint = "SystemInteropJS_CallJSExport")]
         public static unsafe void CallJSExport(int methodHandle, JSMarshalerArgument* argumentsBuffer)
         {
-            Action<nint>? jsExport;
+            JSProxyContext ctx;
+            JSProxyContext.JSExport jsExport;
             // SAFETY: To be audited
             unsafe
             {
                 ref JSMarshalerArgument argException = ref argumentsBuffer[0]; // initialized by caller in alloc_stack_frame()
-                var ctx = argException.AssertCurrentThreadContext();
+                ctx = argException.AssertCurrentThreadContext();
                 if (!ctx.TryGetJSExport(methodHandle, out jsExport))
                 {
                     argException.ToJS(new InvalidOperationException("Unable to resolve JSExport by handle"));
@@ -189,7 +189,11 @@ namespace System.Runtime.InteropServices.JavaScript
             // SAFETY: To be audited
             unsafe
             {
-                jsExport(new IntPtr(argumentsBuffer));
+                jsExport.Wrapper(new IntPtr(argumentsBuffer));
+                if (jsExport.DelegateResultType != null)
+                {
+                    argumentsBuffer[1].FinishDelegate(ctx, jsExport.DelegateResultType);
+                }
             }
         }
     }
