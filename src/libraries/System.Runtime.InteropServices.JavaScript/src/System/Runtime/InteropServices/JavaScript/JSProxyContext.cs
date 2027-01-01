@@ -34,7 +34,16 @@ namespace System.Runtime.InteropServices.JavaScript
         private int NextJSExportHandle = 1;
 
         // Delegates are compared with Equals, because C# creates a new delegate each time a method name is used as one.
-        private readonly record struct DelegateKey(Delegate Original, ushort SignatureId);
+        // Not a record struct, because that compares and hashes through EqualityComparer<T>, which is slower.
+        private readonly struct DelegateKey(Delegate original, ushort signatureId) : IEquatable<DelegateKey>
+        {
+            private readonly Delegate _original = original;
+            private readonly ushort _signatureId = signatureId;
+
+            public bool Equals(DelegateKey other) => _signatureId == other._signatureId && _original.Equals(other._original);
+            public override bool Equals(object? obj) => obj is DelegateKey other && Equals(other);
+            public override int GetHashCode() => _original.GetHashCode() + _signatureId;
+        }
 
         // DelegateResultType is null when the result is not a delegate or a Task of one.
         public readonly record struct JSExport(Action<IntPtr> Wrapper, JSMarshalerType? DelegateResultType);
@@ -412,6 +421,19 @@ namespace System.Runtime.InteropServices.JavaScript
             }
         }
 
+        // Like GetJSOwnedObjectGCHandle, for a callback that was just created and so can't have a GCHandle yet.
+        public nint AddDelegateCallback(DelegateCallback callback)
+        {
+#if FEATURE_WASM_MANAGED_THREADS
+            lock (this)
+#endif
+            {
+                nint result = (nint)GCHandle.Alloc(callback);
+                ThreadJsOwnedObjects.Add(callback, result);
+                return result;
+            }
+        }
+
         // ToJS gives every delegate a new GCHandle, because it does not know the signature. This is called right after it
         // by code that does. It returns the handle the delegate already has for that signature, or registers the new one.
         public nint FinishDelegate(nint gcHandle, JSMarshalerType type)
@@ -422,15 +444,15 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 GCHandle handle = (GCHandle)gcHandle;
                 var callback = (DelegateCallback)handle.Target!;
-                var key = new DelegateKey(callback.Original, type.SignatureId);
-                if (ThreadJsOwnedDelegates.TryGetValue(key, out nint existing))
+                ref nint known = ref CollectionsMarshal.GetValueRefOrAddDefault(ThreadJsOwnedDelegates, new DelegateKey(callback.Original, type.SignatureId), out bool exists);
+                if (exists)
                 {
                     ThreadJsOwnedObjects.Remove(callback);
                     handle.Free();
-                    return existing;
+                    return known;
                 }
                 callback.Type = type;
-                ThreadJsOwnedDelegates.Add(key, gcHandle);
+                known = gcHandle;
                 return gcHandle;
             }
         }

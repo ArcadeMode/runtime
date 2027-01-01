@@ -547,7 +547,7 @@ namespace System.Runtime.InteropServices.JavaScript
             // SAFETY: To be audited
             unsafe
             {
-                slot.Value.GCHandle.Value = ctx.GetJSOwnedObjectGCHandle(new JSHostImplementation.DelegateCallback(value, invoke));
+                slot.Value.GCHandle.Value = ctx.AddDelegateCallback(new JSHostImplementation.DelegateCallback(value, invoke));
             }
         }
 
