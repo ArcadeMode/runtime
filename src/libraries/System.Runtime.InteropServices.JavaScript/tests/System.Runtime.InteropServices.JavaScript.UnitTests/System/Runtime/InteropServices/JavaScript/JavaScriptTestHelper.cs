@@ -1531,6 +1531,13 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         [JSImport("forgetStored1", Utils.TestHelperModule)]
         internal static partial Task ForgetStored1();
 
+        [JSImport("store1", Utils.TestHelperModule)]
+        internal static partial void store1_ActionInt([JSMarshalAs<JSType.Function<JSType.Number>>] Action<int> value);
+
+        // calls the function that store1 kept
+        [JSImport("callStored1", Utils.TestHelperModule)]
+        internal static partial void CallStored1(int value);
+
         [JSImport("isForgottenCollected", Utils.TestHelperModule)]
         internal static partial bool IsForgottenCollected();
 

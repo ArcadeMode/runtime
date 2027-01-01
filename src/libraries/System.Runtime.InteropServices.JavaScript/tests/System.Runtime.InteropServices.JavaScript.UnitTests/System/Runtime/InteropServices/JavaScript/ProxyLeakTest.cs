@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
@@ -204,11 +205,11 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
                 }
             });
 
-        // Leaves value stored in JS by its second proxy, after the finalizer of its first proxy has run.
+        // store passes the same value to store1 each time. Leaves it stored in JS by its second proxy, after the finalizer of its first proxy has run.
         // Both proxies have the same GCHandle, because C# didn't know yet that the first one was collected.
-        private static async Task StoreAgainBeforeFinalizerRuns(object value)
+        private static async Task StoreAgainBeforeFinalizerRuns(Action store)
         {
-            JavaScriptTestHelper.store1_Object(value);
+            store();
             Task finalized = JavaScriptTestHelper.ForgetStored1();
 
             // JS keeps the target of a new WeakRef alive until the current task ends
@@ -218,7 +219,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             JavaScriptTestHelper.ForceJsGc();
             Assert.True(JavaScriptTestHelper.IsForgottenCollected());
             int registered = JavaScriptTestHelper.GetProxyCounts()[2];
-            JavaScriptTestHelper.store1_Object(value);
+            store();
             // the second proxy replaced the entry of the first one, so the finalizer of the first one is still to come
             Assert.Equal(registered, JavaScriptTestHelper.GetProxyCounts()[2]);
 
@@ -231,7 +232,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         public async Task LateFinalizer_DoesNotReleaseHandleOfNewerProxy()
         {
             object value = new object();
-            await StoreAgainBeforeFinalizerRuns(value);
+            await StoreAgainBeforeFinalizerRuns(() => JavaScriptTestHelper.store1_Object(value));
 
             Assert.Same(value, JavaScriptTestHelper.retrieve1_Object());
 
@@ -244,20 +245,173 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             WeakReference reference = await StoreNewObject();
             JavaScriptTestHelper.store1_Object(null);
 
-            for (int i = 0; i < 100 && reference.IsAlive; i++)
-            {
-                await Quiesce();
-            }
-
-            Assert.False(reference.IsAlive);
+            await AssertCollected(reference);
 
             static async Task<WeakReference> StoreNewObject()
             {
                 object value = new object();
-                await StoreAgainBeforeFinalizerRuns(value);
+                await StoreAgainBeforeFinalizerRuns(() => JavaScriptTestHelper.store1_Object(value));
                 return new WeakReference(value);
             }
         }
+
+        [Fact]
+        public async Task LateFinalizer_DelegateStaysCallable()
+        {
+            WeakReference reference = await StoreNewDelegate();
+            JavaScriptTestHelper.store1_Object(null);
+            await AssertCollected(reference);
+
+            static async Task<WeakReference> StoreNewDelegate()
+            {
+                int called = 0;
+                Action<int> value = a => called = a;
+                await StoreAgainBeforeFinalizerRuns(() => JavaScriptTestHelper.store1_ActionInt(value));
+
+                // value must not be passed again here, because that would give it a new GCHandle if it had lost its own
+                JavaScriptTestHelper.CallStored1(42);
+
+                Assert.Equal(42, called);
+                return new WeakReference(value);
+            }
+        }
+
+        // JS releases its GCHandles a few at a time
+        private static async Task AssertCollected(params WeakReference[] references)
+        {
+            for (int i = 0; i < 100 && references.Any(static reference => reference.IsAlive); i++)
+            {
+                await Quiesce();
+            }
+
+            Assert.Equal(0, references.Count(static reference => reference.IsAlive));
+        }
+
+        // Passes one new delegate to JS many times. It must not get more than maxHandles GCHandles, and must be collected once JS drops it.
+        private static async Task AssertDelegateIsReleased<T>(Func<T> create, Action<T> pass, int maxHandles) where T : Delegate
+        {
+            // warm up the bindings so that their one-time allocations are not counted
+            pass(create());
+            JSDelegateIdentityTest.Reset();
+            await Quiesce();
+
+            WeakReference reference = PassManyTimes();
+            JSDelegateIdentityTest.Reset();
+            await AssertCollected(reference);
+
+            WeakReference PassManyTimes()
+            {
+                T value = create();
+                int before = JavaScriptTestHelper.GetProxyCounts()[2];
+                for (int i = 0; i < Iterations; i++)
+                {
+                    pass(value);
+                }
+                int added = JavaScriptTestHelper.GetProxyCounts()[2] - before;
+                Assert.True(added <= maxHandles, $"{added} GCHandles for one delegate, expected at most {maxHandles}");
+                return new WeakReference(value);
+            }
+        }
+
+        // captures a variable, because C# keeps a delegate that captures nothing in a static field
+        private static Action<int> NewActionInt()
+        {
+            int last = 0;
+            return a => last = a;
+        }
+
+        private static Action<long> NewActionLong()
+        {
+            long last = 0;
+            return a => last = a;
+        }
+
+        [Fact]
+        public Task SameDelegateManyTimes_IsReleased()
+            => AssertDelegateIsReleased(NewActionInt, JSDelegateIdentityTest.AddActionInt, maxHandles: 1);
+
+        [Fact]
+        public Task SameDelegateThroughTwoImports_IsReleased()
+            => AssertDelegateIsReleased(NewActionInt, static value =>
+            {
+                JSDelegateIdentityTest.AddActionInt(value);
+                JSDelegateIdentityTest.AddListener(value);
+            }, maxHandles: 1);
+
+        [Fact]
+        public Task SameDelegateWithTwoSignatures_IsReleased()
+            => AssertDelegateIsReleased(NewActionLong, static value =>
+            {
+                JSDelegateIdentityTest.AddActionLongNumber(value);
+                JSDelegateIdentityTest.AddActionLongBigInt(value);
+            }, maxHandles: 2);
+
+        [Fact]
+        public async Task DifferentDelegates_AreReleased()
+        {
+            JSDelegateIdentityTest.Reset();
+            WeakReference[] references = PassNewDelegates();
+            Assert.Equal(Iterations, JSDelegateIdentityTest.Distinct());
+
+            JSDelegateIdentityTest.Reset();
+            await AssertCollected(references);
+
+            static WeakReference[] PassNewDelegates()
+            {
+                var references = new WeakReference[Iterations];
+                for (int i = 0; i < references.Length; i++)
+                {
+                    Action<int> value = NewActionInt();
+                    JSDelegateIdentityTest.AddActionInt(value);
+                    references[i] = new WeakReference(value);
+                }
+                return references;
+            }
+        }
+
+        // C# owns the JSHandle of a JS function for as long as it has the delegate for it
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public Task FunctionRoundTrips_DoNotLeakProxies(bool sameFunction)
+            => AssertNoLeak(count =>
+            {
+                JSDelegateIdentityTest.Reset();
+                for (int i = 0; i < count; i++)
+                {
+                    if (i == 0 || !sameFunction)
+                    {
+                        JSDelegateIdentityTest.AddRecorder(null);
+                    }
+                    int index = sameFunction ? 0 : i;
+                    JSDelegateIdentityTest.GetActionLongNumber(index);
+                    JSDelegateIdentityTest.GetActionLongBigInt(index);
+                }
+                JSDelegateIdentityTest.Reset();
+                return Task.CompletedTask;
+            });
+
+        // With another signature on the way back, C# gets a JSHandle even when it can use its own delegate.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public Task DelegateRoundTripsWithOtherSignature_DoNotLeakProxies(bool sameDelegate)
+            => AssertNoLeak(count =>
+            {
+                JSDelegateIdentityTest.Reset();
+                Action<long> value = NewActionLong();
+                for (int i = 0; i < count; i++)
+                {
+                    if (!sameDelegate)
+                    {
+                        value = NewActionLong();
+                    }
+                    JSDelegateIdentityTest.AddActionLongNumber(value);
+                    JSDelegateIdentityTest.GetActionLongBigInt(i);
+                }
+                JSDelegateIdentityTest.Reset();
+                return Task.CompletedTask;
+            });
     }
 
     // Separate from ProxyLeakTest because it counts managed PromiseHolders rather than JS proxies.

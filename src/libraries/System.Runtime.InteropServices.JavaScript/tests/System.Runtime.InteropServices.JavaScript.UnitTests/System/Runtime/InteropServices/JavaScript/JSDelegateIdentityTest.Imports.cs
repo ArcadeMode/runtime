@@ -11,18 +11,18 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
     public partial class JSDelegateIdentityTest
     {
         [JSImport("identityReset", Utils.TestHelperModule)]
-        private static partial void Reset();
+        internal static partial void Reset();
 
         // the number of different functions in the list
         [JSImport("identityDistinct", Utils.TestHelperModule)]
-        private static partial int Distinct();
+        internal static partial int Distinct();
 
         [JSImport("identitySame", Utils.TestHelperModule)]
         private static partial bool SameFunction(int index1, int index2);
 
         // appends a JS function that logs its argument and returns the named value
         [JSImport("identityAddRecorder", Utils.TestHelperModule)]
-        private static partial void AddRecorder(string? resultName);
+        internal static partial void AddRecorder(string? resultName);
 
         // appends a JS function that appends its argument to the list
         [JSImport("identityAddCollector", Utils.TestHelperModule)]
@@ -71,13 +71,17 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
         // like the listeners of a DOM event: adding one twice registers it once
         [JSImport("identityAddListener", Utils.TestHelperModule)]
-        private static partial void AddListener([JSMarshalAs<JSType.Function<JSType.Number>>] Action<int> listener);
+        internal static partial void AddListener([JSMarshalAs<JSType.Function<JSType.Number>>] Action<int> listener);
 
         [JSImport("identityRemoveListener", Utils.TestHelperModule)]
         private static partial void RemoveListener([JSMarshalAs<JSType.Function<JSType.Number>>] Action<int> listener);
 
         [JSImport("identityDispatch", Utils.TestHelperModule)]
         private static partial void Dispatch(int value);
+
+        // the JS function ignores the number, which only has to fail to convert
+        [JSImport("identityAdd", Utils.TestHelperModule)]
+        private static partial void AddActionIntWithNumber([JSMarshalAs<JSType.Function<JSType.Number>>] Action<int> value, [JSMarshalAs<JSType.Number>] long number);
 
         #region All shapes
 
@@ -89,11 +93,11 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         private static partial Action GetAction(int index);
 
         [JSImport("identityAdd", Utils.TestHelperModule)]
-        private static partial void AddActionInt([JSMarshalAs<JSType.Function<JSType.Number>>] Action<int> value);
+        internal static partial void AddActionInt([JSMarshalAs<JSType.Function<JSType.Number>>] Action<int> value);
 
         [JSImport("identityGet", Utils.TestHelperModule)]
         [return: JSMarshalAs<JSType.Function<JSType.Number>>]
-        private static partial Action<int> GetActionInt(int index);
+        internal static partial Action<int> GetActionInt(int index);
 
         [JSImport("identityAdd", Utils.TestHelperModule)]
         private static partial void AddActionInt2([JSMarshalAs<JSType.Function<JSType.Number, JSType.Number>>] Action<int, int> value);
@@ -184,18 +188,18 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         #region Number and BigInt
 
         [JSImport("identityAdd", Utils.TestHelperModule)]
-        private static partial void AddActionLongNumber([JSMarshalAs<JSType.Function<JSType.Number>>] Action<long> value);
+        internal static partial void AddActionLongNumber([JSMarshalAs<JSType.Function<JSType.Number>>] Action<long> value);
 
         [JSImport("identityAdd", Utils.TestHelperModule)]
-        private static partial void AddActionLongBigInt([JSMarshalAs<JSType.Function<JSType.BigInt>>] Action<long> value);
+        internal static partial void AddActionLongBigInt([JSMarshalAs<JSType.Function<JSType.BigInt>>] Action<long> value);
 
         [JSImport("identityGet", Utils.TestHelperModule)]
         [return: JSMarshalAs<JSType.Function<JSType.Number>>]
-        private static partial Action<long> GetActionLongNumber(int index);
+        internal static partial Action<long> GetActionLongNumber(int index);
 
         [JSImport("identityGet", Utils.TestHelperModule)]
         [return: JSMarshalAs<JSType.Function<JSType.BigInt>>]
-        private static partial Action<long> GetActionLongBigInt(int index);
+        internal static partial Action<long> GetActionLongBigInt(int index);
 
         [JSImport("identityAdd", Utils.TestHelperModule)]
         private static partial void AddFuncLongNumber([JSMarshalAs<JSType.Function<JSType.Number>>] Func<long> value);

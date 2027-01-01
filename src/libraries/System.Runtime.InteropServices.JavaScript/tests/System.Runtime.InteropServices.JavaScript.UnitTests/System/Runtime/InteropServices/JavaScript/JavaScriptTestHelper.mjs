@@ -475,6 +475,10 @@ export function forgetStored1() {
     return finalized;
 }
 
+export function callStored1(arg1) {
+    return globalThis.javaScriptTestHelper.store1val(arg1);
+}
+
 export function isForgottenCollected() {
     return forgottenRef.deref() === undefined;
 }

@@ -583,6 +583,27 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.Equal("", Log());
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SameDelegate_AfterCallThatFailsOnLaterArgument(bool knownToJS)
+        {
+            int called = 0;
+            Action<int> sample = a => called = a;
+            if (knownToJS)
+            {
+                AddActionInt(sample);
+            }
+
+            Assert.Throws<OverflowException>(() => AddActionIntWithNumber(sample, long.MaxValue));
+            AddActionInt(sample);
+            AddActionIntWithNumber(sample, 1);
+
+            Assert.Equal(1, Distinct());
+            Call(0, "number");
+            Assert.Equal(42, called);
+        }
+
         #region Signatures
 
         [Fact]
