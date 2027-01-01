@@ -1265,6 +1265,10 @@ export function identityCall(index, valueName) {
     return identityDescribe(valueName === null ? fn() : fn(identityValues[valueName]));
 }
 
+export function identityCallAt(index, argumentIndex, valueName) {
+    identityFunctions[index](...new Array(argumentIndex).fill(1), identityValues[valueName]);
+}
+
 export async function identityCallAsync(index) {
     return identityDescribe(await identityFunctions[index]());
 }

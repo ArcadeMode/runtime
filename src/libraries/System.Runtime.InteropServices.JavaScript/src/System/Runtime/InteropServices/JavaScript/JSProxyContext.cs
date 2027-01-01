@@ -18,9 +18,11 @@ namespace System.Runtime.InteropServices.JavaScript
         private readonly Dictionary<nint, JSObjectReference> ThreadCsOwnedObjects = new();
         // we use this to maintain identity of GCHandle for a managed object
         private readonly Dictionary<object, nint> ThreadJsOwnedObjects = new(ReferenceEqualityComparer.Instance);
-        // Finds the GCHandle of a delegate that is passed to JS again with the same signature.
-        // The handle itself is owned by ThreadJsOwnedObjects, where its DelegateCallback is the key.
-        private readonly Dictionary<DelegateKey, nint> ThreadJsOwnedDelegates = new();
+        // Owns the GCHandles of the delegates that JS has. The value is the first of a linked list with one callback per signature.
+        // Delegates are compared with Equals, because C# creates a new delegate each time a method name is used as one.
+        private readonly Dictionary<Delegate, DelegateCallback?> ThreadJsOwnedDelegates = new();
+        // Callbacks of delegates that are already in ThreadJsOwnedDelegates, until FinishDelegate knows their signature.
+        private DelegateCallback? UnlistedDelegates;
         // this is similar to GCHandle, but the GCVHandle is allocated on JS side and this keeps the C# proxy alive
         private readonly Dictionary<nint, PromiseHolder> ThreadJsOwnedHolders = new();
         // JSVHandle is like JSHandle, but it's not tracked and allocated by the JS side
@@ -32,18 +34,6 @@ namespace System.Runtime.InteropServices.JavaScript
         // into another thread's context via BindingContextOrMain, concurrently with CallJSExport reading it.
         private readonly Dictionary<int, JSExport> JSExportByHandle = new();
         private int NextJSExportHandle = 1;
-
-        // Delegates are compared with Equals, because C# creates a new delegate each time a method name is used as one.
-        // Not a record struct, because that compares and hashes through EqualityComparer<T>, which is slower.
-        private readonly struct DelegateKey(Delegate original, ushort signatureId) : IEquatable<DelegateKey>
-        {
-            private readonly Delegate _original = original;
-            private readonly ushort _signatureId = signatureId;
-
-            public bool Equals(DelegateKey other) => _signatureId == other._signatureId && _original.Equals(other._original);
-            public override bool Equals(object? obj) => obj is DelegateKey other && Equals(other);
-            public override int GetHashCode() => _original.GetHashCode() + _signatureId;
-        }
 
         // DelegateResultType is null when the result is not a delegate or a Task of one.
         public readonly record struct JSExport(Action<IntPtr> Wrapper, JSMarshalerType? DelegateResultType);
@@ -421,39 +411,140 @@ namespace System.Runtime.InteropServices.JavaScript
             }
         }
 
-        // Like GetJSOwnedObjectGCHandle, for a callback that was just created and so can't have a GCHandle yet.
-        public nint AddDelegateCallback(DelegateCallback callback)
+        // Returns the callback that the delegate already has for these marshalers, or a new one without an Invoke and a Type.
+        public DelegateCallback GetDelegateCallback(Delegate value, in DelegateMarshalers marshalers)
         {
 #if FEATURE_WASM_MANAGED_THREADS
             lock (this)
 #endif
             {
-                nint result = (nint)GCHandle.Alloc(callback);
-                ThreadJsOwnedObjects.Add(callback, result);
-                return result;
+                ref DelegateCallback? first = ref CollectionsMarshal.GetValueRefOrAddDefault(ThreadJsOwnedDelegates, value, out _);
+                for (DelegateCallback? known = first; known is not null; known = known.Next)
+                {
+                    if (known.Type is not null && (known.Marshalers.AreSame(marshalers) || known.OtherMarshalers.AreSame(marshalers)))
+                    {
+                        return known;
+                    }
+                }
+
+                var callback = new DelegateCallback(value, marshalers);
+                callback.GCHandle = (nint)GCHandle.Alloc(callback);
+                if (first is null)
+                {
+                    first = callback;
+                }
+                else
+                {
+                    callback.IsUnlisted = true;
+                    callback.Next = UnlistedDelegates;
+                    if (UnlistedDelegates is not null)
+                    {
+                        UnlistedDelegates.Previous = callback;
+                    }
+                    UnlistedDelegates = callback;
+                }
+                return callback;
             }
         }
 
-        // ToJS gives every delegate a new GCHandle, because it does not know the signature. This is called right after it
-        // by code that does. It returns the handle the delegate already has for that signature, or registers the new one.
-        public nint FinishDelegate(nint gcHandle, JSMarshalerType type)
+        // ToJS does not know the signature. This is called right after it by code that does.
+        // It returns the handle the delegate already has for that signature, or registers the callback for it.
+        public nint FinishDelegate(DelegateCallback callback, JSMarshalerType type)
         {
 #if FEATURE_WASM_MANAGED_THREADS
             lock (this)
 #endif
             {
-                GCHandle handle = (GCHandle)gcHandle;
-                var callback = (DelegateCallback)handle.Target!;
-                ref nint known = ref CollectionsMarshal.GetValueRefOrAddDefault(ThreadJsOwnedDelegates, new DelegateKey(callback.Original, type.SignatureId), out bool exists);
-                if (exists)
+                if (callback is { Type: null, IsUnlisted: false, Next: null, Previous: null })
                 {
-                    ThreadJsOwnedObjects.Remove(callback);
-                    handle.Free();
-                    return known;
+                    // the delegate is new
+                    callback.Type = type;
+                    return callback.GCHandle;
+                }
+
+                ThreadJsOwnedDelegates.TryGetValue(callback.Original, out DelegateCallback? first);
+                for (DelegateCallback? known = first; known is not null; known = known.Next)
+                {
+                    if (known.Type is not null && known.Type.SignatureId == type.SignatureId)
+                    {
+                        if (callback.Type is null)
+                        {
+                            known.OtherMarshalers = callback.Marshalers;
+                            UnlinkDelegate(callback);
+                            ((GCHandle)callback.GCHandle).Free();
+                        }
+                        return known.GCHandle;
+                    }
+                }
+
+                if (callback.Type is not null)
+                {
+                    // The same marshalers were used with another signature, so the same Invoke is right for both.
+                    callback = new DelegateCallback(callback.Original, callback.Marshalers) { Invoke = callback.Invoke };
+                    callback.GCHandle = (nint)GCHandle.Alloc(callback);
+                    callback.IsUnlisted = true;
+                }
+                else if (callback.IsUnlisted)
+                {
+                    UnlinkDelegate(callback);
+                }
+
+                if (callback.IsUnlisted)
+                {
+                    callback.IsUnlisted = false;
+                    if (first is null)
+                    {
+                        ThreadJsOwnedDelegates.Add(callback.Original, callback);
+                    }
+                    else
+                    {
+                        callback.Previous = first;
+                        callback.Next = first.Next;
+                        if (first.Next is not null)
+                        {
+                            first.Next.Previous = callback;
+                        }
+                        first.Next = callback;
+                    }
                 }
                 callback.Type = type;
-                known = gcHandle;
-                return gcHandle;
+                return callback.GCHandle;
+            }
+        }
+
+        private void UnlinkDelegate(DelegateCallback callback)
+        {
+            DelegateCallback? next = callback.Next;
+            if (next is not null)
+            {
+                next.Previous = callback.Previous;
+            }
+            if (callback.Previous is not null)
+            {
+                callback.Previous.Next = next;
+            }
+            else if (callback.IsUnlisted)
+            {
+                UnlistedDelegates = next;
+            }
+            else
+            {
+                ThreadJsOwnedDelegates.Remove(callback.Original);
+                if (next is not null)
+                {
+                    // the key has to be the delegate of a callback that is still in use
+                    ThreadJsOwnedDelegates.Add(next.Original, next);
+                }
+            }
+            callback.Previous = null;
+            callback.Next = null;
+        }
+
+        private static void FreeDelegates(DelegateCallback? first)
+        {
+            for (DelegateCallback? callback = first; callback is not null; callback = callback.Next)
+            {
+                ((GCHandle)callback.GCHandle).Free();
             }
         }
 
@@ -558,16 +649,13 @@ namespace System.Runtime.InteropServices.JavaScript
                         holder = holder2;
                         ThreadJsOwnedHolders.Remove(gcHandle);
                     }
-                    else
+                    else if (target is DelegateCallback callback)
                     {
-                        if (!ThreadJsOwnedObjects.Remove(target))
-                        {
-                            throw new InvalidOperationException("ReleaseJSOwnedObjectByGCHandle expected in ThreadJsOwnedObjects");
-                        }
-                        if (target is DelegateCallback { Type: JSMarshalerType type } callback)
-                        {
-                            ThreadJsOwnedDelegates.Remove(new DelegateKey(callback.Original, type.SignatureId));
-                        }
+                        UnlinkDelegate(callback);
+                    }
+                    else if (!ThreadJsOwnedObjects.Remove(target))
+                    {
+                        throw new InvalidOperationException("ReleaseJSOwnedObjectByGCHandle expected in ThreadJsOwnedObjects");
                     }
                     handle.Free();
                 }
@@ -733,6 +821,11 @@ namespace System.Runtime.InteropServices.JavaScript
                         GCHandle gcHandle = (GCHandle)gch;
                         gcHandle.Free();
                     }
+                    foreach (DelegateCallback? first in ThreadJsOwnedDelegates.Values)
+                    {
+                        FreeDelegates(first);
+                    }
+                    FreeDelegates(UnlistedDelegates);
                     // the callback can re-enter and release a holder, which would mutate the
                     // dictionary, so walk a snapshot and skip whatever it already took
                     List<PromiseHolder> holders = new(ThreadJsOwnedHolders.Values);
@@ -763,6 +856,7 @@ namespace System.Runtime.InteropServices.JavaScript
                     ThreadCsOwnedObjects.Clear();
                     ThreadJsOwnedObjects.Clear();
                     ThreadJsOwnedDelegates.Clear();
+                    UnlistedDelegates = null;
                     ThreadJsOwnedHolders.Clear();
                     JSVHandleFreeList.Clear();
                     NextJSVHandle = IntPtr.Zero;

@@ -280,6 +280,40 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
             Assert.False(SameFunction(number, bigInt));
         }
 
+        public static IEnumerable<object[]> SharedMarshalerCases() =>
+            from shape in new[] { "Action<int, long>", "Action<int, int, long>", "Func<long, int>", "Func<int, long, int>", "Func<int, int, long, int>" }
+            from bigIntFirst in new[] { false, true }
+            select new object[] { shape, bigIntFirst };
+
+        // Generated code has separate marshalers for each parameter. Here both signatures share all of them, except the one of the long.
+        [Theory]
+        [MemberData(nameof(SharedMarshalerCases))]
+        public void SharedMarshalers_NumberAndBigInt(string shape, bool bigIntFirst)
+        {
+            var received = new List<long>();
+            (Delegate original, int longIndex) = shape switch
+            {
+                "Action<int, long>" => ((Delegate)((int a, long b) => received.Add(b)), 1),
+                "Action<int, int, long>" => ((int a, int b, long c) => received.Add(c), 2),
+                "Func<long, int>" => ((long a) => { received.Add(a); return 1; }, 0),
+                "Func<int, long, int>" => ((int a, long b) => { received.Add(b); return 1; }, 1),
+                "Func<int, int, long, int>" => ((int a, int b, long c) => { received.Add(c); return 1; }, 2),
+                _ => throw new ArgumentException(shape),
+            };
+            (int number, int bigInt) = bigIntFirst ? (1, 0) : (0, 1);
+
+            for (int i = 0; i < 4; i++)
+            {
+                AddWithSharedMarshalers(original, asBigInt: i % 2 == bigInt);
+            }
+            CallAt(number, longIndex, "number");
+            CallAt(bigInt, longIndex, "bigint");
+
+            Assert.Equal(new[] { 42L, 42L }, received);
+            Assert.Equal(2, Distinct());
+            Assert.False(SameFunction(number, bigInt));
+        }
+
         [Fact]
         public void ActionOfNullableLong_NumberAndBigInt()
         {

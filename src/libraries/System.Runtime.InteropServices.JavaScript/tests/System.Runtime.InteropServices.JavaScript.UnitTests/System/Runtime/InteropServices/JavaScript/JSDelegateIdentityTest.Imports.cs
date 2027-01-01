@@ -42,6 +42,10 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         [JSImport("identityCall", Utils.TestHelperModule)]
         private static partial string Call(int index, string? valueName);
 
+        // like Call, but the named value is the argument at argumentIndex, after ones
+        [JSImport("identityCallAt", Utils.TestHelperModule)]
+        private static partial void CallAt(int index, int argumentIndex, string valueName);
+
         [JSImport("identityCallAsync", Utils.TestHelperModule)]
         private static partial Task<string> CallAsync(int index);
 
@@ -236,6 +240,50 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         [JSExport]
         [return: JSMarshalAs<JSType.Function<JSType.BigInt>>]
         internal static Func<long> SwapFuncLongBigInt([JSMarshalAs<JSType.Function<JSType.BigInt>>] Func<long> value) => Swap(value);
+
+        private static readonly JSMarshalerArgument.ArgumentToManagedCallback<int> s_toInt = static (ref JSMarshalerArgument arg, out int value) => arg.ToManaged(out value);
+        private static readonly JSMarshalerArgument.ArgumentToManagedCallback<long> s_numberToLong = static (ref JSMarshalerArgument arg, out long value) => arg.ToManaged(out value);
+        private static readonly JSMarshalerArgument.ArgumentToManagedCallback<long> s_bigIntToLong = static (ref JSMarshalerArgument arg, out long value) => arg.ToManagedBig(out value);
+        private static readonly JSMarshalerArgument.ArgumentToJSCallback<int> s_fromInt = static (ref JSMarshalerArgument arg, int value) => arg.ToJS(value);
+
+        // what the generator does for AddX, but with marshalers that are shared between the signatures
+        private static void AddWithSharedMarshalers(Delegate value, bool asBigInt)
+        {
+            JSMarshalerType intType = JSMarshalerType.Int32;
+            JSMarshalerType longType = asBigInt ? JSMarshalerType.BigInt64 : JSMarshalerType.Int52;
+            JSMarshalerArgument.ArgumentToManagedCallback<long> toLong = asBigInt ? s_bigIntToLong : s_numberToLong;
+
+            Span<JSMarshalerArgument> arguments = stackalloc JSMarshalerArgument[3];
+            arguments[0].Initialize();
+            arguments[1].Initialize();
+            JSMarshalerType type;
+            switch (value)
+            {
+                case Action<int, long> action:
+                    type = JSMarshalerType.Action(intType, longType);
+                    arguments[2].ToJS(action, s_toInt, toLong);
+                    break;
+                case Action<int, int, long> action:
+                    type = JSMarshalerType.Action(intType, intType, longType);
+                    arguments[2].ToJS(action, s_toInt, s_toInt, toLong);
+                    break;
+                case Func<long, int> func:
+                    type = JSMarshalerType.Function(longType, intType);
+                    arguments[2].ToJS(func, toLong, s_fromInt);
+                    break;
+                case Func<int, long, int> func:
+                    type = JSMarshalerType.Function(intType, longType, intType);
+                    arguments[2].ToJS(func, s_toInt, toLong, s_fromInt);
+                    break;
+                case Func<int, int, long, int> func:
+                    type = JSMarshalerType.Function(intType, intType, longType, intType);
+                    arguments[2].ToJS(func, s_toInt, s_toInt, toLong, s_fromInt);
+                    break;
+                default:
+                    throw new ArgumentException(value.GetType().ToString());
+            }
+            JSFunctionBinding.InvokeJS(JSFunctionBinding.BindJSFunction("identityAdd", Utils.TestHelperModule, [JSMarshalerType.Void, type]), arguments);
+        }
 
         [JSExport]
         internal static void ReceiveTwoActionsLongBigInt([JSMarshalAs<JSType.Function<JSType.BigInt>>] Action<long> value1, [JSMarshalAs<JSType.Function<JSType.BigInt>>] Action<long> value2)

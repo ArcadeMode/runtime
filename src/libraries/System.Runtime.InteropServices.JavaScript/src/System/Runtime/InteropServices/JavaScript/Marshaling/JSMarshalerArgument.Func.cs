@@ -540,15 +540,17 @@ namespace System.Runtime.InteropServices.JavaScript
             value = (Func<T1, T2, T3, TResult>)(holder.BoundDelegate ?? holder.BindDelegate((Func<T1, T2, T3, TResult>)new FuncJS<T1, T2, T3, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler).InvokeJS));
         }
 
-        private void SetDelegate(MarshalerKind kind, Delegate value, JSHostImplementation.ToManagedCallback invoke)
+        // A callback without a Type is new, and the caller has to set its Invoke.
+        private JSHostImplementation.DelegateCallback SetDelegate(MarshalerKind kind, Delegate value, object? marshaler1 = null, object? marshaler2 = null, object? marshaler3 = null, object? marshaler4 = null)
         {
             slot.Kind = kind;
-            var ctx = ToJSContext;
+            JSHostImplementation.DelegateCallback callback = ToJSContext.GetDelegateCallback(value, new JSHostImplementation.DelegateMarshalers(marshaler1, marshaler2, marshaler3, marshaler4));
             // SAFETY: To be audited
             unsafe
             {
-                slot.Value.GCHandle.Value = ctx.AddDelegateCallback(new JSHostImplementation.DelegateCallback(value, invoke));
+                slot.Value.GCHandle.Value = callback.GCHandle;
             }
+            return callback;
         }
 
         // Called after ToJS by the code that knows the type of this slot, so that the same delegate gets the same JS function again.
@@ -583,10 +585,17 @@ namespace System.Runtime.InteropServices.JavaScript
                 unsafe
                 {
                     nint gcHandle = slot.Value.GCHandle.Value;
-                    Delegate value = ((JSHostImplementation.DelegateCallback)((GCHandle)gcHandle).Target!).Original;
-                    if (TryGetJSFunction(value, ctx, type, out JSObject? holder))
+                    var callback = (JSHostImplementation.DelegateCallback)((GCHandle)gcHandle).Target!;
+                    if (ReferenceEquals(callback.Type, type))
                     {
-                        ctx.ReleaseJSOwnedObjectByGCHandle(gcHandle);
+                        return;
+                    }
+                    if (TryGetJSFunction(callback.Original, ctx, type, out JSObject? holder))
+                    {
+                        if (callback.Type is null)
+                        {
+                            ctx.ReleaseJSOwnedObjectByGCHandle(gcHandle);
+                        }
                         slot.Value.JSHandle.Value = holder.JSHandle;
                         if (slot.Kind == MarshalerKind.TaskResolved)
                         {
@@ -599,7 +608,7 @@ namespace System.Runtime.InteropServices.JavaScript
                     }
                     else
                     {
-                        slot.Value.GCHandle.Value = ctx.FinishDelegate(gcHandle, type);
+                        slot.Value.GCHandle.Value = ctx.FinishDelegate(callback, type);
                     }
                 }
             }
@@ -661,13 +670,17 @@ namespace System.Runtime.InteropServices.JavaScript
                 slot.Kind = MarshalerKind.None;
                 return;
             }
-            Action cpy = value;
-            JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
+            if (SetDelegate(MarshalerKind.Function, value) is { Type: null } callback)
             {
-                cpy.Invoke();
+                callback.Invoke = Bind(value);
+            }
+
+            // Not inlined above, because C# allocates the closure at the start of the method that has the lambda.
+            static JSHostImplementation.ToManagedCallback Bind(Action value) => (JSMarshalerArgument* arguments) =>
+            {
+                value.Invoke();
                 // eventual exception is handled by C# caller
             };
-            SetDelegate(MarshalerKind.Function, value, cb);
         }
 
         /// <summary>
@@ -684,8 +697,13 @@ namespace System.Runtime.InteropServices.JavaScript
                 slot.Kind = MarshalerKind.None;
                 return;
             }
-            Action<T> cpy = value;
-            JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
+            if (SetDelegate(MarshalerKind.Action, value, arg1Marshaler) is { Type: null } callback)
+            {
+                callback.Invoke = Bind(value, arg1Marshaler);
+            }
+
+            // Not inlined above, because C# allocates the closure at the start of the method that has the lambda.
+            static JSHostImplementation.ToManagedCallback Bind(Action<T> value, ArgumentToManagedCallback<T> arg1Marshaler) => (JSMarshalerArgument* arguments) =>
             {
                 T arg1cs;
                 // SAFETY: To be audited
@@ -694,10 +712,9 @@ namespace System.Runtime.InteropServices.JavaScript
                     ref JSMarshalerArgument arg2 = ref arguments[3]; // set by JS caller
                     arg1Marshaler(ref arg2, out arg1cs);
                 }
-                cpy.Invoke(arg1cs);
+                value.Invoke(arg1cs);
                 // eventual exception is handled by C# caller
             };
-            SetDelegate(MarshalerKind.Action, value, cb);
         }
 
         /// <summary>
@@ -716,8 +733,13 @@ namespace System.Runtime.InteropServices.JavaScript
                 slot.Kind = MarshalerKind.None;
                 return;
             }
-            Action<T1, T2> cpy = value;
-            JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
+            if (SetDelegate(MarshalerKind.Action, value, arg1Marshaler, arg2Marshaler) is { Type: null } callback)
+            {
+                callback.Invoke = Bind(value, arg1Marshaler, arg2Marshaler);
+            }
+
+            // Not inlined above, because C# allocates the closure at the start of the method that has the lambda.
+            static JSHostImplementation.ToManagedCallback Bind(Action<T1, T2> value, ArgumentToManagedCallback<T1> arg1Marshaler, ArgumentToManagedCallback<T2> arg2Marshaler) => (JSMarshalerArgument* arguments) =>
             {
                 T1 arg1cs;
                 T2 arg2cs;
@@ -729,10 +751,9 @@ namespace System.Runtime.InteropServices.JavaScript
                     arg1Marshaler(ref arg2, out arg1cs);
                     arg2Marshaler(ref arg3, out arg2cs);
                 }
-                cpy.Invoke(arg1cs, arg2cs);
+                value.Invoke(arg1cs, arg2cs);
                 // eventual exception is handled by C# caller
             };
-            SetDelegate(MarshalerKind.Action, value, cb);
         }
 
         /// <summary>
@@ -753,8 +774,13 @@ namespace System.Runtime.InteropServices.JavaScript
                 slot.Kind = MarshalerKind.None;
                 return;
             }
-            Action<T1, T2, T3> cpy = value;
-            JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
+            if (SetDelegate(MarshalerKind.Action, value, arg1Marshaler, arg2Marshaler, arg3Marshaler) is { Type: null } callback)
+            {
+                callback.Invoke = Bind(value, arg1Marshaler, arg2Marshaler, arg3Marshaler);
+            }
+
+            // Not inlined above, because C# allocates the closure at the start of the method that has the lambda.
+            static JSHostImplementation.ToManagedCallback Bind(Action<T1, T2, T3> value, ArgumentToManagedCallback<T1> arg1Marshaler, ArgumentToManagedCallback<T2> arg2Marshaler, ArgumentToManagedCallback<T3> arg3Marshaler) => (JSMarshalerArgument* arguments) =>
             {
                 T1 arg1cs;
                 T2 arg2cs;
@@ -769,10 +795,9 @@ namespace System.Runtime.InteropServices.JavaScript
                     arg2Marshaler(ref arg3, out arg2cs);
                     arg3Marshaler(ref arg4, out arg3cs);
                 }
-                cpy.Invoke(arg1cs, arg2cs, arg3cs);
+                value.Invoke(arg1cs, arg2cs, arg3cs);
                 // eventual exception is handled by C# caller
             };
-            SetDelegate(MarshalerKind.Action, value, cb);
         }
 
         /// <summary>
@@ -789,19 +814,23 @@ namespace System.Runtime.InteropServices.JavaScript
                 slot.Kind = MarshalerKind.None;
                 return;
             }
-            Func<TResult> cpy = value;
-            JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
+            if (SetDelegate(MarshalerKind.Function, value, resMarshaler) is { Type: null } callback)
+            {
+                callback.Invoke = Bind(value, resMarshaler);
+            }
+
+            // Not inlined above, because C# allocates the closure at the start of the method that has the lambda.
+            static JSHostImplementation.ToManagedCallback Bind(Func<TResult> value, ArgumentToJSCallback<TResult> resMarshaler) => (JSMarshalerArgument* arguments) =>
             {
                 // SAFETY: To be audited
                 unsafe
                 {
                     ref JSMarshalerArgument res = ref arguments[1];
-                    TResult resCs = cpy.Invoke();
+                    TResult resCs = value.Invoke();
                     resMarshaler(ref res, resCs);
                 }
                 // eventual exception is handled by C# caller
             };
-            SetDelegate(MarshalerKind.Function, value, cb);
         }
 
         /// <summary>
@@ -820,8 +849,13 @@ namespace System.Runtime.InteropServices.JavaScript
                 slot.Kind = MarshalerKind.None;
                 return;
             }
-            Func<T, TResult> cpy = value;
-            JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
+            if (SetDelegate(MarshalerKind.Function, value, arg1Marshaler, resMarshaler) is { Type: null } callback)
+            {
+                callback.Invoke = Bind(value, arg1Marshaler, resMarshaler);
+            }
+
+            // Not inlined above, because C# allocates the closure at the start of the method that has the lambda.
+            static JSHostImplementation.ToManagedCallback Bind(Func<T, TResult> value, ArgumentToManagedCallback<T> arg1Marshaler, ArgumentToJSCallback<TResult> resMarshaler) => (JSMarshalerArgument* arguments) =>
             {
                 // SAFETY: To be audited
                 unsafe
@@ -829,12 +863,11 @@ namespace System.Runtime.InteropServices.JavaScript
                     ref JSMarshalerArgument res = ref arguments[1];
                     ref JSMarshalerArgument arg2 = ref arguments[3];// set by JS caller
                     arg1Marshaler(ref arg2, out T arg1cs);
-                    TResult resCs = cpy.Invoke(arg1cs);
+                    TResult resCs = value.Invoke(arg1cs);
                     resMarshaler(ref res, resCs);
                 }
                 // eventual exception is handled by C# caller
             };
-            SetDelegate(MarshalerKind.Function, value, cb);
         }
 
         /// <summary>
@@ -855,8 +888,13 @@ namespace System.Runtime.InteropServices.JavaScript
                 slot.Kind = MarshalerKind.None;
                 return;
             }
-            Func<T1, T2, TResult> cpy = value;
-            JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
+            if (SetDelegate(MarshalerKind.Function, value, arg1Marshaler, arg2Marshaler, resMarshaler) is { Type: null } callback)
+            {
+                callback.Invoke = Bind(value, arg1Marshaler, arg2Marshaler, resMarshaler);
+            }
+
+            // Not inlined above, because C# allocates the closure at the start of the method that has the lambda.
+            static JSHostImplementation.ToManagedCallback Bind(Func<T1, T2, TResult> value, ArgumentToManagedCallback<T1> arg1Marshaler, ArgumentToManagedCallback<T2> arg2Marshaler, ArgumentToJSCallback<TResult> resMarshaler) => (JSMarshalerArgument* arguments) =>
             {
                 // SAFETY: To be audited
                 unsafe
@@ -866,12 +904,11 @@ namespace System.Runtime.InteropServices.JavaScript
                     ref JSMarshalerArgument arg3 = ref arguments[4];// set by JS caller
                     arg1Marshaler(ref arg2, out T1 arg1cs);
                     arg2Marshaler(ref arg3, out T2 arg2cs);
-                    TResult resCs = cpy.Invoke(arg1cs, arg2cs);
+                    TResult resCs = value.Invoke(arg1cs, arg2cs);
                     resMarshaler(ref res, resCs);
                 }
                 // eventual exception is handled by C# caller
             };
-            SetDelegate(MarshalerKind.Function, value, cb);
         }
 
         /// <summary>
@@ -894,8 +931,13 @@ namespace System.Runtime.InteropServices.JavaScript
                 slot.Kind = MarshalerKind.None;
                 return;
             }
-            Func<T1, T2, T3, TResult> cpy = value;
-            JSHostImplementation.ToManagedCallback cb = (JSMarshalerArgument* arguments) =>
+            if (SetDelegate(MarshalerKind.Function, value, arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler) is { Type: null } callback)
+            {
+                callback.Invoke = Bind(value, arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler);
+            }
+
+            // Not inlined above, because C# allocates the closure at the start of the method that has the lambda.
+            static JSHostImplementation.ToManagedCallback Bind(Func<T1, T2, T3, TResult> value, ArgumentToManagedCallback<T1> arg1Marshaler, ArgumentToManagedCallback<T2> arg2Marshaler, ArgumentToManagedCallback<T3> arg3Marshaler, ArgumentToJSCallback<TResult> resMarshaler) => (JSMarshalerArgument* arguments) =>
             {
                 // SAFETY: To be audited
                 unsafe
@@ -907,12 +949,11 @@ namespace System.Runtime.InteropServices.JavaScript
                     arg1Marshaler(ref arg2, out T1 arg1cs);
                     arg2Marshaler(ref arg3, out T2 arg2cs);
                     arg3Marshaler(ref arg4, out T3 arg3cs);
-                    TResult resCs = cpy.Invoke(arg1cs, arg2cs, arg3cs);
+                    TResult resCs = value.Invoke(arg1cs, arg2cs, arg3cs);
                     resMarshaler(ref res, resCs);
                 }
                 // eventual exception is handled by C# caller
             };
-            SetDelegate(MarshalerKind.Function, value, cb);
         }
     }
 }
