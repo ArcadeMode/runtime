@@ -6,7 +6,7 @@ import BuildConfiguration from "consts:configuration";
 import { dotnetBrowserUtilsExports, dotnetApi, dotnetAssert, Module } from "./cross-module";
 
 import type { BoundMarshalerToCs, JSFunctionSignature, JSMarshalerArgument, JSMarshalerArguments, JSMarshalerType, MarshalerToCs, MarshalerToJs, TypedArray } from "./types";
-import { JavaScriptMarshalerArgSize, MarshalerKind } from "./types";
+import { GCHandleNull, JavaScriptMarshalerArgSize, MarshalerKind } from "./types";
 import {
     arrayElementSize, bindConverterToCs, getArg,
     getArgKind, getArgGcHandle,
@@ -15,7 +15,7 @@ import {
     setArgKind, setArgSignatureId, setArgU16, setArgU8, setGcHandle, setJsHandle,
     jsinteropDoc,
 } from "./marshal";
-import { assertNotDisposed, csOwnedJsHandleSymbol, jsOwnedGcHandleSymbol, getJsHandleFromJSObject, allocGcvHandle, setupManagedProxy, proxyDebugSymbol } from "./gc-handles";
+import { assertNotDisposed, csOwnedJsHandleSymbol, jsOwnedGcHandleSymbol, getJsHandleFromJSObject, allocGcvHandle, setupManagedProxy, proxyDebugSymbol, signatureIdSymbol } from "./gc-handles";
 import { fixupPointer } from "./utils";
 import { ArraySegment, ManagedError, ManagedObject, MemoryViewType, PromiseHolder, Span } from "./marshaled-types";
 import { isThenable } from "./cancelable-promise";
@@ -210,6 +210,15 @@ const _functionHolders = new WeakMap<Function, Map<number, JSFunctionHolder>>();
 function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConverter?: MarshalerToCs, arg1Converter?: MarshalerToJs, arg2Converter?: MarshalerToJs, arg3Converter?: MarshalerToJs, signatureId?: number): void {
     dotnetAssert.check(value && value instanceof Function, "Value is not a Function");
 
+    // only a function made for a C# delegate has one
+    const gcHandle = (value as any)[jsOwnedGcHandleSymbol] === undefined ? GCHandleNull : assertNotDisposed(value);
+    if (gcHandle !== GCHandleNull && (value as any)[signatureIdSymbol] === signatureId) {
+        // C# gets its own delegate back
+        setGcHandle(arg, gcHandle);
+        setArgKind(arg, MarshalerKind.Object);
+        return;
+    }
+
     let holders = _functionHolders.get(value);
     if (!holders) {
         holders = new Map();
@@ -226,6 +235,8 @@ function _marshalFunctionToCs(arg: JSMarshalerArgument, value: Function, resConv
         (holder as any)[proxyDebugSymbol] = (value as any)[proxyDebugSymbol] ?? `Proxy of JS Function with JSHandle ${holderHandle}`;
     }
     setJsHandle(arg, holderHandle);
+    // With another signature, C# checks whether its delegate fits. This is always written, because a slot can hold old data.
+    setArgIntptr(arg, <any>gcHandle);
     setArgSignatureId(arg, signatureId!);
     setArgKind(arg, MarshalerKind.Function);//TODO or action ?
 }

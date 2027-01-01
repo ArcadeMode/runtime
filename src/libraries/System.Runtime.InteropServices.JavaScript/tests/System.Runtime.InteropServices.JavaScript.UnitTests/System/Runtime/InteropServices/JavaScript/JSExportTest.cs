@@ -635,7 +635,7 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
         }
 
         [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMultithreadingSupported))]
-        public void JsExportCallback_FunctionLongLong_OverflowInt52_NETSide()
+        public void JsExportCallback_FunctionLongLong_RoundTripKeepsLong()
         {
             long called = -1;
             var chain = JavaScriptTestHelper.invoke1_FuncOfLongLong((long a) =>
@@ -643,10 +643,10 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
                 return called = a;
             }, nameof(JavaScriptTestHelper.BackFuncOfLongLong));
 
+            // C# gets its own delegate back from JS, so the value never becomes a Number
             Assert.Equal(-1, called);
-            OverflowException ex = Assert.Throws<OverflowException>(() => chain(long.MaxValue));
-            Assert.Equal(-1, called);
-            Assert.Equal("Overflow: value 9223372036854775807 is out of -9007199254740991 9007199254740991 range.", ex.Message);
+            Assert.Equal(long.MaxValue, chain(long.MaxValue));
+            Assert.Equal(long.MaxValue, called);
         }
         #endregion
     }

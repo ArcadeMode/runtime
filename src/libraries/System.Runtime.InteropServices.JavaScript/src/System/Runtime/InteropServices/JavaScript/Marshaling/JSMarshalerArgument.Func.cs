@@ -1,6 +1,8 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace System.Runtime.InteropServices.JavaScript
 {
     public partial struct JSMarshalerArgument
@@ -8,8 +10,8 @@ namespace System.Runtime.InteropServices.JavaScript
         // The target of the delegate that C# gets for a JS function.
         private abstract class JSFunctionProxy(JSObject holder, JSMarshalerType type)
         {
-            protected readonly JSObject JSObject = holder;
-            private readonly JSMarshalerType Type = type;
+            internal readonly JSObject JSObject = holder;
+            internal readonly JSMarshalerType Type = type;
 
             protected void InvokeJSFunction(Span<JSMarshalerArgument> arguments)
             {
@@ -174,6 +176,37 @@ namespace System.Runtime.InteropServices.JavaScript
             }
         }
 
+        // True for null, and when JS passes back a delegate that came from C#. JS can't tell whether the C# type fits, so this does.
+        private bool TryGetOriginal<TDelegate>(out TDelegate? original) where TDelegate : Delegate
+        {
+            original = null;
+            if (slot.Kind == MarshalerKind.None)
+            {
+                return true;
+            }
+            // SAFETY: To be audited
+            unsafe
+            {
+                if (slot.Kind == MarshalerKind.Object)
+                {
+                    // it comes back with the signature it was passed with, so the type always fits
+                    original = (TDelegate)((JSHostImplementation.DelegateCallback)((GCHandle)slot.Value.GCHandle.Value).Target!).Original;
+                    return true;
+                }
+                // another signature: JS passes the GCHandle next to the JSHandle
+                nint gcHandle = slot.Value.IntPtrValue;
+                if (gcHandle != IntPtr.Zero && ((GCHandle)gcHandle).Target is JSHostImplementation.DelegateCallback { Original: TDelegate compatible })
+                {
+                    // The JSObject that is made here releases the JSHandle when it is collected.
+                    // It can't be released right away, because another argument of the same call can hold the same JSHandle.
+                    GetFunctionHolder();
+                    original = compatible;
+                    return true;
+                }
+                return false;
+            }
+        }
+
         // The same function with the same signature has the same JSHandle, so this is the same JSObject, which keeps the delegate.
         private JSObject GetFunctionHolder()
         {
@@ -191,9 +224,8 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="value">The value to be marshaled.</param>
         public void ToManaged(out Action? value)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (TryGetOriginal(out value))
             {
-                value = null;
                 return;
             }
 
@@ -210,9 +242,8 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="arg1Marshaler">The generated callback which marshals the argument of the Action.</param>
         public void ToManaged<T>(out Action<T>? value, ArgumentToJSCallback<T> arg1Marshaler)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (TryGetOriginal(out value))
             {
-                value = null;
                 return;
             }
 
@@ -231,9 +262,8 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="arg2Marshaler">The generated callback which marshals the argument of the Action.</param>
         public void ToManaged<T1, T2>(out Action<T1, T2>? value, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (TryGetOriginal(out value))
             {
-                value = null;
                 return;
             }
 
@@ -254,9 +284,8 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="arg3Marshaler">The generated callback which marshals the argument of the Action.</param>
         public void ToManaged<T1, T2, T3>(out Action<T1, T2, T3>? value, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToJSCallback<T3> arg3Marshaler)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (TryGetOriginal(out value))
             {
-                value = null;
                 return;
             }
 
@@ -435,9 +464,8 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="resMarshaler">The generated callback which marshals the result of the Func.</param>
         public void ToManaged<TResult>(out Func<TResult>? value, ArgumentToManagedCallback<TResult> resMarshaler)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (TryGetOriginal(out value))
             {
-                value = null;
                 return;
             }
 
@@ -456,9 +484,8 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="resMarshaler">The generated callback which marshals the result of the Func.</param>
         public void ToManaged<T, TResult>(out Func<T, TResult>? value, ArgumentToJSCallback<T> arg1Marshaler, ArgumentToManagedCallback<TResult> resMarshaler)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (TryGetOriginal(out value))
             {
-                value = null;
                 return;
             }
 
@@ -480,9 +507,8 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="resMarshaler">The generated callback which marshals the result of the Func.</param>
         public void ToManaged<T1, T2, TResult>(out Func<T1, T2, TResult>? value, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToManagedCallback<TResult> resMarshaler)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (TryGetOriginal(out value))
             {
-                value = null;
                 return;
             }
 
@@ -505,11 +531,11 @@ namespace System.Runtime.InteropServices.JavaScript
         /// <param name="resMarshaler">The generated callback which marshals the result of the Func.</param>
         public void ToManaged<T1, T2, T3, TResult>(out Func<T1, T2, T3, TResult>? value, ArgumentToJSCallback<T1> arg1Marshaler, ArgumentToJSCallback<T2> arg2Marshaler, ArgumentToJSCallback<T3> arg3Marshaler, ArgumentToManagedCallback<TResult> resMarshaler)
         {
-            if (slot.Kind == MarshalerKind.None)
+            if (TryGetOriginal(out value))
             {
-                value = null;
                 return;
             }
+
             JSObject holder = GetFunctionHolder();
             value = (Func<T1, T2, T3, TResult>)(holder.BoundDelegate ?? holder.BindDelegate((Func<T1, T2, T3, TResult>)new FuncJS<T1, T2, T3, TResult>(holder, JSMarshalerType.FromId(slot.SignatureId), arg1Marshaler, arg2Marshaler, arg3Marshaler, resMarshaler).InvokeJS));
         }
@@ -556,9 +582,71 @@ namespace System.Runtime.InteropServices.JavaScript
                 // SAFETY: To be audited
                 unsafe
                 {
-                    slot.Value.GCHandle.Value = ctx.FinishDelegate(slot.Value.GCHandle.Value, type);
+                    nint gcHandle = slot.Value.GCHandle.Value;
+                    Delegate value = ((JSHostImplementation.DelegateCallback)((GCHandle)gcHandle).Target!).Original;
+                    if (TryGetJSFunction(value, ctx, type, out JSObject? holder))
+                    {
+                        ctx.ReleaseJSOwnedObjectByGCHandle(gcHandle);
+                        slot.Value.JSHandle.Value = holder.JSHandle;
+                        if (slot.Kind == MarshalerKind.TaskResolved)
+                        {
+                            slot.ElementKind = MarshalerKind.JSObject;
+                        }
+                        else
+                        {
+                            slot.Kind = MarshalerKind.JSObject;
+                        }
+                    }
+                    else
+                    {
+                        slot.Value.GCHandle.Value = ctx.FinishDelegate(gcHandle, type);
+                    }
                 }
             }
+        }
+
+        // True when the delegate is only a proxy of a JS function, and that function still gets the values it expects.
+        private static bool TryGetJSFunction(Delegate value, JSProxyContext ctx, JSMarshalerType type, [NotNullWhen(true)] out JSObject? holder)
+        {
+            // for a + b, Target is only the target of b
+            if (value.HasSingleTarget && value.Target is JSFunctionProxy proxy
+#if FEATURE_WASM_MANAGED_THREADS
+                // the JSHandle means nothing to another worker
+                && proxy.JSObject.ProxyContext == ctx
+#endif
+                && SameJSForm(proxy.Type, type))
+            {
+                holder = proxy.JSObject;
+                return true;
+            }
+            holder = null;
+            return false;
+        }
+
+        // Whether values look the same in JS for both types. Only valid when C# has already accepted the delegate as the
+        // other type: on its own, this would also accept an Action<object> as an Action<int>.
+        private static bool SameJSForm(JSMarshalerType? from, JSMarshalerType? to)
+        {
+            if (ReferenceEquals(from, to))
+            {
+                return true;
+            }
+            if (from is null || to is null)
+            {
+                return false;
+            }
+            if (HasNoFixedForm(from) || HasNoFixedForm(to))
+            {
+                return true;
+            }
+            return from._kind == to._kind
+                && SameJSForm(from._result, to._result)
+                && SameJSForm(from._arg1, to._arg1)
+                && SameJSForm(from._arg2, to._arg2)
+                && SameJSForm(from._arg3, to._arg3);
+
+            // Object is any JS value. Void is the result of a plain Task, which nobody reads.
+            static bool HasNoFixedForm(JSMarshalerType type) => type._kind is MarshalerKind.Object or MarshalerKind.Void;
         }
 
         /// <summary>

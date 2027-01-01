@@ -16,7 +16,8 @@ import {
     isReceiverShouldFree,
 } from "./marshal";
 import { marshalThrownToCs } from "./marshal-to-cs";
-import { lookupJsOwnedObject, getJsHandleFromJSObject, getJSObjectFromJSHandle, registerWithJsvHandle, releaseCSOwnedObject, setupManagedProxy, teardownManagedProxy, proxyDebugSymbol, eagerTaskHandleSymbol } from "./gc-handles";
+import type { JSFunctionHolder } from "./marshal-to-cs";
+import { lookupJsOwnedObject, getJsHandleFromJSObject, getJSObjectFromJSHandle, registerWithJsvHandle, releaseCSOwnedObject, setupManagedProxy, teardownManagedProxy, proxyDebugSymbol, eagerTaskHandleSymbol, signatureIdSymbol } from "./gc-handles";
 import { assertRuntimeRunning, fixupPointer, isRuntimeRunning } from "./utils";
 import { ArraySegment, ManagedError, ManagedObject, MemoryViewType, Span } from "./marshaled-types";
 import { callDelegate } from "./managed-exports";
@@ -133,7 +134,12 @@ function _marshalDatetimeToJs(arg: JSMarshalerArgument): Date {
 }
 
 // JS calls the C# delegate synchronously; a Task result is marshaled like any other Task value.
-function _marshalDelegateToJs(arg: JSMarshalerArgument, resConverter?: MarshalerToJs, arg1Converter?: MarshalerToCs, arg2Converter?: MarshalerToCs, arg3Converter?: MarshalerToCs): Function {
+function _marshalDelegateToJs(arg: JSMarshalerArgument, resConverter?: MarshalerToJs, arg1Converter?: MarshalerToCs, arg2Converter?: MarshalerToCs, arg3Converter?: MarshalerToCs, signatureId?: number): Function {
+    if (getArgKind(arg) === MarshalerKind.JSObject) {
+        // C# passes back a JS function, which it holds through its holder
+        return (getJSObjectFromJSHandle(getArgJsHandle(arg)) as JSFunctionHolder).value;
+    }
+
     const callbackGcHandle = getArgGcHandle(arg);
     let result = lookupJsOwnedObject(callbackGcHandle);
     if (result === null || result === undefined) {
@@ -150,6 +156,7 @@ function _marshalDelegateToJs(arg: JSMarshalerArgument, resConverter?: Marshaler
             }
         };
         result.isDisposed = false;
+        result[signatureIdSymbol] = signatureId;
         if (BuildConfiguration === "Debug") {
             (result as any)[proxyDebugSymbol] = `C# Delegate with GCHandle ${callbackGcHandle}`;
         }

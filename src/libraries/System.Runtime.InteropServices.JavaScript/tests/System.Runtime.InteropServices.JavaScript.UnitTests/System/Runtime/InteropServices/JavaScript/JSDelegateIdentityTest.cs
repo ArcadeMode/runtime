@@ -571,6 +571,18 @@ namespace System.Runtime.InteropServices.JavaScript.Tests
 
         #endregion
 
+        [Fact]
+        public void LongOutsideNumberRange_ThrowsBeforeItReachesJS()
+        {
+            AddRecorder(null);
+            Action<long> function = GetActionLongNumber(0);
+
+            OverflowException ex = Assert.Throws<OverflowException>(() => function(long.MaxValue));
+
+            Assert.Equal("Overflow: value 9223372036854775807 is out of -9007199254740991 9007199254740991 range.", ex.Message);
+            Assert.Equal("", Log());
+        }
+
         #region Signatures
 
         [Fact]

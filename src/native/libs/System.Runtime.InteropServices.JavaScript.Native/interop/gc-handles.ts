@@ -68,6 +68,8 @@ if (useFinalizationRegistry) {
 }
 
 export const jsOwnedGcHandleSymbol = Symbol.for("wasm jsOwnedGcHandle");
+// on a function made for a C# delegate: the signature it has in C#
+export const signatureIdSymbol = Symbol.for("wasm signatureId");
 export const csOwnedJsHandleSymbol = Symbol.for("wasm cs_owned_jsHandle");
 export const doNotForceDispose = Symbol.for("wasm doNotForceDispose");
 
