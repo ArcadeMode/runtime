@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace System.Runtime.InteropServices.JavaScript
 {
@@ -16,15 +17,25 @@ namespace System.Runtime.InteropServices.JavaScript
             // A plain Action has no marshalers and always fits, so the default is right for it.
             internal JSHostImplementation.DelegateMarshalers FittingMarshalers;
 
+#if !DEBUG
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#endif
             protected void InvokeJSFunction(Span<JSMarshalerArgument> arguments)
             {
                 if (Type.HasDelegateArgument)
                 {
-                    FinishDelegate(arguments, 2, Type._arg1);
-                    FinishDelegate(arguments, 3, Type._arg2);
-                    FinishDelegate(arguments, 4, Type._arg3);
+                    FinishDelegateArguments(arguments);
                 }
                 JSFunctionBinding.InvokeJSFunction(JSObject, arguments);
+            }
+
+            // Rare, so it is kept out of every InvokeJS.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private void FinishDelegateArguments(Span<JSMarshalerArgument> arguments)
+            {
+                FinishDelegate(arguments, 2, Type._arg1);
+                FinishDelegate(arguments, 3, Type._arg2);
+                FinishDelegate(arguments, 4, Type._arg3);
             }
 
             private void FinishDelegate(Span<JSMarshalerArgument> arguments, int index, JSMarshalerType? type)
